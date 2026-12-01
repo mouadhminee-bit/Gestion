@@ -488,12 +488,79 @@ Points consignés en V4.2 :
 
 | # | Point | Statut | Lot |
 |---|---|---|---|
-| P57 | **Recette de V4.2 sur NEXORA-DEV non réalisée** : critères du § 7 (« une création sur A apparaît sur B (ouvert) en ≤ 60 s sans rechargement », « suppressions propagées ») vérifiés seulement en local (serveur simulé, vrai SDK) ; la recette exige des écritures sur un compte de test, avec deux navigateurs : autorisation distincte | ouvert | V4.2 (recette sur DEV) |
+| P57 | **Recette de V4.2 sur NEXORA-DEV non réalisée** : critères du § 7 (« une création sur A apparaît sur B (ouvert) en ≤ 60 s sans rechargement », « suppressions propagées ») vérifiés seulement en local (serveur simulé, vrai SDK) ; la recette exige des écritures sur un compte de test, avec deux navigateurs : autorisation distincte | **recette réalisée sur DEV (01/12/2026)** : 18 PASS, 0 FAIL, 1 NON TESTÉ (voir « Recette fonctionnelle sur NEXORA-DEV ») ; **reste ouvert** pour une seule réserve : **B1, retour au premier plan réel, NON TESTÉ** | V4.2 (recette sur DEV) |
 | P58 | **Contraintes de déploiement du client V4.2** : (a) **la migration 9 (M9, `pull_changes`) doit être appliquée AVANT le déploiement du client V4.2** sur tout environnement : chaque chargement complet commence par un appel à `pull_changes` (borne, A2-b) ; sans la fonction, ce chargement échoue et l'espace Cloud reste inaccessible (écran d'échec du chargement — conséquence déduite du code, non testée contre un serveur sans M9). NEXORA-DEV est conforme (M9 appliquée le 23/11/2026) ; à respecter pour la production. (b) Onglets d'anciennes versions pendant un déploiement (**déduction, non testée**) : le cache passe en version 3 ; un onglet resté sur l'ancien code (version 2) serait fermé par la montée de version et ne pourrait plus lire son cache avant d'être rechargé (le cache est jetable : un rechargement suffit) | accepté, à documenter pour la mise en production | V7 |
 | P59 | **Recul momentané de versions par un chargement complet dans un autre onglet** (comportement de V3, inchangé) : le chargement remplace tout le cache par sa propre lecture ; corrigé à la synchronisation suivante, puisque le curseur est remis à la borne de ce chargement | accepté | — |
 
-État global : **V4.2** : développée et qualifiée en local (24/11/2026), aucun commit ; recette sur
-DEV non réalisée (P57) ; **V4.3** : non commencée.
+État global à la date de la partie locale : **V4.2** : développée et qualifiée en local (24/11/2026),
+recette sur DEV non réalisée (P57) ; **V4.3** : non commencée (situation actualisée ci-dessous).
 
 Réserves toujours ouvertes après la partie locale de V4.2 : P57 (recette sur DEV), P56, P53, P8
+(propriété assumée), P40 (atténué), P58, P38, P41, P45, P46, P48, P49.
+
+**Recette fonctionnelle sur NEXORA-DEV (P57, 01/12/2026, autorisation explicite)** — client V4.2 du
+commit `85f4705` (période de 50 s, R1), construit hors dépôt et servi sur `localhost` (build vérifié
+identique, octet pour octet, à une reconstruction depuis `85f4705`) ; deux contextes Chromium
+indépendants (deux « appareils ») sous Xvfb ; compte **S2** dans les deux, **S3** pour le changement
+de compte. Script de recette hors dépôt, avec garde-fous appliqués avant tout envoi : au plus 3
+connexions ; au plus 8 lots `apply_changeset`, du seul compte S2, sur la seule table `accounts`, sur
+les seules lignes `P57-<marque>-…` créées par la campagne ; `resolve_changeset` et toute autre
+écriture bloqués. Préparation : essais à blanc complets sur la pile Supabase locale (dernier : 18
+PASS, 0 FAIL, 1 NON TESTÉ), puis investigation en lecture seule de S2 et S3 (comptes de test créés
+par le parcours V3.7 le 21/11/2026, 45 lignes chacun, sans session ni activité depuis). Scripts et
+preuves hors dépôt : `/workspaces/nexora-n2/p57/` (manifeste `SHA256SUMS`, 47 fichiers,
+`5369b224…`) ; aucun jeton, mot de passe ni adresse dans les preuves.
+
+| Scénario | Verdict | Latence (seuil 60 000 ms) | Requête | Application au cache | Affichage |
+|---|---|---|---|---|---|
+| A1 — création sur A, apparition sur B par la **seule minuterie**, phase la plus défavorable (création confirmée juste après une synchronisation de B) | PASS | **49 859 ms** (intervalle mesuré 49 998 ms) | 86 ms | ≤ 29 ms | ≈ 0 |
+| A2 — modification sur A, `online` sur B | PASS | 353 ms | 94 ms | ≤ 18 ms | 60 ms |
+| A3 — suppression sur A, propagée à B (version supprimée dans le cache, ligne absente) | PASS | 350 ms | 76 ms | ≤ 83 ms | 17 ms |
+| B1 — création sur B, propagée à A (évènement réel `online`) | PASS | 270 ms | 41 ms | ≤ 38 ms | 7 ms |
+| **B1 — retour au premier plan RÉEL (`visibilitychange` émis par le navigateur)** | **NON TESTÉ** | aucun changement réel de visibilité possible dans l'environnement (Xvfb, Chromium piloté : onglet voisin, réduction de fenêtre, émulation du focus essayés) ; aucun navigateur de bureau. Un évènement **simulé** déclenche bien une synchronisation : chemin applicatif seulement, **ne valide pas** le comportement du navigateur | | | |
+| C1 — synchronisation interrompue (requête coupée) puis reprise | PASS / PASS | curseur inchangé pendant la coupure (1690 → 1690), puis 1690 → 1695 ; rattrapage en 222 ms | 42 ms | ≤ 28 ms | ≈ 0 |
+| E2 — suppression sur B, propagée à A | PASS | 253 ms | 39 ms | ≤ 36 ms | 8 ms |
+| Sans rechargement ; absence de doublons et de pertes ; aucune donnée étrangère dans les caches ; versions des caches = serveur (E1) | PASS ×4 | 0 rechargement ; synchronisation par `pull_changes` uniquement (aucune nouvelle lecture de table) | | | |
+| D1 — réponse de synchronisation retenue, déconnexion, puis libération | PASS | cache de S2 supprimé et jamais recréé | | | |
+| D2 — changement de compte S2 → S3 dans B, écriture de S2 sur A | PASS | B : requêtes avec le seul jeton de S3, seul le cache de S3, aucune ligne ni version de S2 | | | |
+| Lignes résiduelles ; D3 — après fermeture de l'espace ; garde-fous | PASS ×3 | 3 lignes `P57` supprimées logiquement ; 0 synchronisation après déconnexion ; 0 requête bloquée | | | |
+
+Mesures : « requête » = envoi → réponse de `pull_changes` ; « application au cache » = réponse →
+version présente dans le cache (borne haute) ; « affichage » = version dans le cache → nom affiché
+(résolution ≈ 25 ms, d'où des valeurs voisines de 0).
+
+Écritures sur DEV : 3 connexions (S2 ×2, S3 ×1) et 3 déconnexions (`scope=local`) ; **8 lots**, tous
+`applied`, tous sur `accounts` de S2 (créer, renommer, supprimer `P57-1` ; créer `P57-2` (B),
+renommer (A), supprimer (B) ; créer et supprimer `P57-3`) ; aucune autre écriture, aucun effacement
+physique.
+
+| Contrôle après exécution (lecture seule, comparé à l'état juste avant) | Résultat |
+|---|---|
+| Données hors lignes de test | **inchangées** : 230 lignes, empreinte `fb6c2b54…` identique ; empreintes des 8 comptes identiques (dont les 45 lignes d'origine de S2 et les données de S3) |
+| Lignes de test | 3 lignes `P57-cda5ee-1b`, `-2b`, `-3`, propriétaire S2, **toutes supprimées logiquement** (`accounts` : 15 → 18 lignes) ; ligne P55 de S1 inchangée |
+| Sessions de la campagne | **révoquées** : S2 et S3 sans session ni jeton de renouvellement actif |
+| Sessions préexistantes des autres comptes | **intactes** : A (2), B (2), R1 (1), S1 (1), même empreinte par compte ; total 6, empreinte globale identique |
+| Auth | seul changement : `last_sign_in_at` de S2 et S3 (01/12/2026) ; 8 utilisateurs |
+| Schéma | empreintes des politiques, de la RLS des tables, des droits et des fonctions inchangées ; 9 migrations ; aucune session `nexora-v41` restante |
+
+Données résiduelles sur DEV : les 3 comptes `P57-cda5ee-…` de S2, supprimés logiquement (sort des
+comptes de test : P49, décision A6) ; `last_sign_in_at` de S2 et S3 ; entrées éventuelles du journal
+d'Auth (non vérifiées).
+
+Bilan de V4.2 sur DEV :
+- **validé sur DEV** : propagation entre deux appareils en ≤ 60 s sans rechargement (création,
+  modification, suppression, dans les deux sens), déclencheurs « retour du réseau » (`online`) et
+  minuterie de 50 s, absence de doublons et de pertes, cohérence des versions, suppressions logiques
+  propagées, curseur inchangé sur interruption et reprise, isolation (aucune donnée étrangère,
+  changement de compte), aucune écriture tardive après déconnexion, arrêt de la synchronisation à la
+  fermeture de l'espace ;
+- **reste à vérifier** : le déclencheur « retour au premier plan » dans un **vrai navigateur**
+  (B1, NON TESTÉ : couvert par les tests unitaires et un évènement simulé seulement) ; la
+  pagination au-delà de 1 000 lignes sur DEV (réserve de P55, qualifiée en local).
+
+État global : **V4.2** : développée, qualifiée en local, commitée et poussée (`f9be4db`, `85f4705`),
+recette sur DEV réalisée (18 PASS, 0 FAIL, 1 NON TESTÉ) ; **P57 reste ouvert pour la seule réserve
+B1** ; **V4.3** : non commencée.
+
+Réserves toujours ouvertes après la recette de V4.2 : P57 (B1 réel uniquement), P56, P53, P8
 (propriété assumée), P40 (atténué), P58, P38, P41, P45, P46, P48, P49.
