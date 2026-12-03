@@ -9,7 +9,7 @@ uniquement par un lot validé qui la traite explicitement (test à l'appui).
 |---|---|---|---|---|
 | R1 | **Restauration de sauvegardes entre utilisateurs** : `restoreBackup` réutilise les identifiants de la sauvegarde. En local (même base), restaurer chez u2 la sauvegarde de u1 réattribue les lignes de u1 ; côté PostgreSQL, la clé primaire globale provoquerait une collision. **V3.4-d (arbitrage A2)** : en mode aligné, cette restauration sur le même serveur est refusée (`duplicate_key`), rien n'est écrit — attendu par `contract.test.ts` ; remappage reporté à V5. | Lot 2 (test `it.fails` dans `contract.test.ts`) | Lot 7 : remappage complet des identifiants (y compris références et clés textuelles d'échéances / notifications) | Le test `it.fails` devient un test normal et passe ; restauration d'une même sauvegarde dans deux comptes sans collision |
 | R2 | **Atomicité de `saveAsset` et de la valorisation initiale** : l'actif et sa première valorisation sont écrits dans deux opérations distinctes. Constat complémentaire (audit Lot 4) : la valorisation était validée **après** l'écriture de l'actif (valorisation invalide → actif créé puis erreur, y compris en mode local) ; `resetToEmpty` enchaînait trois écritures non atomiques. | Lot 2 (§ 8.7 du rapport) | **Lot 4, étape 4.1** : `saveAsset` et `resetToEmpty` en une seule transaction, validations avant toute écriture | Panne simulée entre les deux écritures → ni actif ni valorisation (test sur les deux repositories) — **corrigée et testée à l'étape 4.1 (23 tests, contrôles par mutation, `docs/LOT4_PLAN.md` § 4) ; levée formelle à la validation du Lot 4** |
-| R3 | **Concurrence entre plusieurs appareils** : `CloudRepository` sérialise les appels d'une instance, mais deux appareils peuvent modifier la même ligne. | Lot 2 (§ 8.1) | Lot 3 : colonne `version` et métadonnées de synchronisation ; Lot 4 : contrôle de version optimiste dans `apply_changeset` (rejet + rechargement, sans fusion automatique) ; Lot 5 : récupération des changements | Test à deux clients : la seconde écriture concurrente sur une ligne est rejetée avec un conflit, aucune donnée n'est perdue — **partiellement réalisé (étape 4.3)** : protocole ChangeSet v1 (versions attendues, `changesetId`), versions dans le cache, serveur simulé : la seconde écriture concurrente est rejetée en entier, rien n'est perdu (deux appareils, deux onglets, lecture hors transaction — `docs/LOT4_PLAN.md` § 6). **Étape 4.4 (implémentée, non qualifiée)** : contrôle optimiste dans PostgreSQL (`apply_changeset`, migration 8) — toutes les versions vérifiées avant écriture, verrou par utilisateur ; testé avec deux sessions réelles (seconde écriture → `version_conflict`, rien d'écrasé) sur PG 16/17 éphémères (`docs/LOT4_PLAN.md` § 7). ~~**Restent** : qualification 4.5 (suites adaptées) et 4.6 (HTTP), rechargement après conflit (Lot 5)~~ — **mis à jour (Lot 0)** : contrôle optimiste qualifié sur la pile Supabase **locale** (suites adaptées : SQL 1 847 / 1 847 ; HTTP 302 / 302 avec deux utilisateurs réels : seconde écriture concurrente → `version_conflict`, rien d'écrasé ; deux requêtes simultanées → une seule acceptée), reproduit à l'identique dans le Codespace (`docs/LOT0_QUALIFICATION.md` § 10). **Restent** : qualification hébergée, rechargement après conflit (Lot 5) |
+| R3 | **Concurrence entre plusieurs appareils** : `CloudRepository` sérialise les appels d'une instance, mais deux appareils peuvent modifier la même ligne. | Lot 2 (§ 8.1) | Lot 3 : colonne `version` et métadonnées de synchronisation ; Lot 4 : contrôle de version optimiste dans `apply_changeset` (rejet + rechargement, sans fusion automatique) ; Lot 5 : récupération des changements | Test à deux clients : la seconde écriture concurrente sur une ligne est rejetée avec un conflit, aucune donnée n'est perdue — **partiellement réalisé (étape 4.3)** : protocole ChangeSet v1 (versions attendues, `changesetId`), versions dans le cache, serveur simulé : la seconde écriture concurrente est rejetée en entier, rien n'est perdu (deux appareils, deux onglets, lecture hors transaction — `docs/LOT4_PLAN.md` § 6). **Étape 4.4 (implémentée, non qualifiée)** : contrôle optimiste dans PostgreSQL (`apply_changeset`, migration 8) — toutes les versions vérifiées avant écriture, verrou par utilisateur ; testé avec deux sessions réelles (seconde écriture → `version_conflict`, rien d'écrasé) sur PG 16/17 éphémères (`docs/LOT4_PLAN.md` § 7). ~~**Restent** : qualification 4.5 (suites adaptées) et 4.6 (HTTP), rechargement après conflit (Lot 5)~~ — **mis à jour (Lot 0)** : contrôle optimiste qualifié sur la pile Supabase **locale** (suites adaptées : SQL 1 847 / 1 847 ; HTTP 302 / 302 avec deux utilisateurs réels : seconde écriture concurrente → `version_conflict`, rien d'écrasé ; deux requêtes simultanées → une seule acceptée), reproduit à l'identique dans le Codespace (`docs/LOT0_QUALIFICATION.md` § 10). **Restent** : qualification hébergée, rechargement après conflit (Lot 5) — **mis à jour (V4.3, 01/12/2026)** : rechargement des lignes en conflit, mise à jour du cache et message, sans fusion, implémentés et qualifiés **en local** (tests applicatifs et navigateur réel contre la pile Supabase locale : voir section V4.3) ; **reste** : recette sur NEXORA-DEV (P62) |
 
 ## Points ouverts (non bloquants, à suivre)
 
@@ -564,3 +564,109 @@ B1** ; **V4.3** : non commencée.
 
 Réserves toujours ouvertes après la recette de V4.2 : P57 (B1 réel uniquement), P56, P53, P8
 (propriété assumée), P40 (atténué), P58, P38, P41, P45, P46, P48, P49.
+
+## Plan directeur V1 — V4.3 : conflits (R3), développement et qualification locale (01/12/2026)
+
+Périmètre (ligne V4.3 du plan directeur V1 et cadrage V4 consolidé) : un conflit de version entraîne
+le **rechargement des lignes concernées**, la **mise à jour du cache** et un **message** à
+l'utilisateur, **sans fusion automatique**, sans perte silencieuse. Développement et qualification
+**en local uniquement** : aucun accès à DEV ni à PROD ; aucune migration ; aucune modification du
+serveur, d'Auth ni de la RLS ; décisions de V4.2 (synchronisation, changement de compte) inchangées.
+V4.4 (hors ligne) et V4.5 (compte) non commencées. La réserve B1 de V4.2 (P57) reste ouverte.
+
+Détection : un conflit est détecté **à l'écriture**, par le contrôle de version optimiste de
+`apply_changeset` (migration 8 : refus `version_conflict`, rien d'appliqué, lot entier refusé), qui
+devient `CloudConflictError` côté client avec la liste des lignes en conflit (table, clé, version
+attendue, version serveur, suppression). La récupération des changements (`pull_changes`) ne produit
+jamais de conflit : elle applique la version la plus haute (V4.2, R1).
+
+| Élément | Contenu | Fichiers |
+|---|---|---|
+| Traitement du conflit | Enveloppe `reloadOnConflict`, **extérieure** au dépôt (comme la garde V5 `guardUnsupported` ; contrat de `CloudRepository` inchangé) : toute méthode rejetée par un `CloudConflictError` attend le rechargement, puis rejette **la même erreur**, marquée `reloaded`. Le rechargement s'exécute après la fin de l'opération refusée (même file d'opérations) : il ne peut pas la croiser. Aucune nouvelle tentative automatique | `src/data/cloud/cloudWorkspace.ts` |
+| Rechargement des lignes | `CloudSync.reloadAfterConflict` : une récupération des changements (mécanisme V4.2 : mêmes contrôles d'isolation, de session et de version, même file), puis vérification **clé par clé** que le cache contient la version serveur constatée par le conflit (ou plus récente). `true` **uniquement** si : la liste des conflits est complète et chaque entrée exploitable (table synchronisée, clé, version serveur entière ≥ 1) (m1) ; la session est celle de l'utilisateur de l'espace au départ **et** juste avant de conclure, et la récupération n'a pas été abandonnée pour cause de session (m2) ; l'espace n'est ni fermé ni révoqué ; l'attente ne dépasse pas 10 s (au-delà : la synchronisation se poursuit) ; chaque ligne est à jour dans le cache. Sinon `false` | `src/data/cloud/CloudSync.ts` |
+| Erreur | `CloudConflictError.reloaded` : `true` (lignes rechargées), `false` (rechargement non confirmé), `null` (non tenté, ex. sans synchronisation). `CloudConflictError.complete` (m1) : faux dès qu'une entrée de la réponse du serveur est illisible, d'une table inconnue ou inexploitable, ou que la liste est absente ou vide (`HttpTransport.parseConflicts`) ; le refus reste un conflit | `src/data/cloud/transport.ts`, `src/data/cloud/HttpTransport.ts` |
+| Message | `reloaded = true` → nouvelle clé `cloud.write.conflictReloaded` (« … rien n'a été enregistré. Les données à jour viennent d'être rechargées : rouvrez l'élément pour repartir de la version à jour, puis recommencez si nécessaire. ») ; sinon message existant `cloud.write.conflict` (recharger la page). Sans détail technique. 24 langues | `src/components/ui/Toast.tsx`, `src/i18n/locales/*.ts` |
+| Formulaires d'édition (correction de la revue, M1) | Un formulaire qui **édite un élément existant** à partir d'une copie complète est **fermé** sur conflit (`isCloudConflict`) : recommencé tel quel, il réécrirait les autres champs avec leurs anciennes valeurs, par-dessus les changements faits ailleurs. Concernés : comptes (enregistrement et suppression), dettes, objectifs, actifs du patrimoine, récurrences, catégories, budgets existants, opérations (modification et suppression). Formulaires de création pure (versements, contributions, valorisations, taux, liaisons) et réglages enregistrés champ par champ : inchangés (aucune copie périmée) | `src/components/ui/Toast.tsx`, `src/pages/{Accounts,Budgets,Debts,Goals,NetWorth,Recurring,Settings}.tsx`, `src/features/transactions/TransactionForm.tsx` |
+
+Règles : aucune fusion (chaque ligne est remplacée entière par la version du serveur, règle de la
+version la plus haute) ; rien n'est enregistré par l'écriture refusée (lot entier refusé, y compris
+ses autres lignes) ; le formulaire d'édition est fermé (la saisie non enregistrée est abandonnée
+**visiblement**, jamais réécrite en silence) ; un nouvel essai est une décision explicite de
+l'utilisateur, qui rouvre l'élément dans sa version rechargée ; une ligne supprimée ailleurs disparaît du cache et ne peut pas être réactivée
+par un nouvel essai (refus métier « introuvable », aucune écriture).
+
+**Tests applicatifs** (`npm run check` : 66 fichiers, **1 904 / 1 904** tests, typage et build réussis ;
+23 tests ajoutés depuis V4.2) :
+- `src/data/cloud/conflicts.test.ts` (18 tests, espace de travail réel, serveur simulé, deux ou trois
+  appareils) : modification concurrente (refus entier, rechargement, cache = version serveur entière,
+  aucune donnée de B conservée, message, nouvel essai réussi) ; après rechargement le nouvel essai
+  réussit, **sans** rechargement (synchronisation arrêtée) il reproduit le conflit ; suppression sur A / modification sur B (ligne retirée du cache, aucune
+  réactivation) ; modification sur A / suppression sur B (rien supprimé) ; lot de plusieurs lignes
+  dont une seule périmée (contribution à un objectif : lot entier refusé, contribution non créée,
+  montant non fusionné, nouvel essai enregistré une seule fois) ; récupération en échec, bloquée
+  (attente bornée), espace fermé, ligne non vérifiable → message de repli ; autres erreurs
+  inchangées (réseau, règle métier, élément introuvable : même erreur, même message, aucun
+  rechargement) ; attente bornée : à travers l'enveloppe, l'erreur est rendue après le délai **réel**
+  de 10 s (entre 10 et 13 s), avec le message de repli ; **m1** : liste partielle (la ligne listée est
+  rechargée mais `reloaded = false`), entrées inexploitables (table inconnue, clé vide, version non
+  entière ou nulle) ; **m2** : session d'un autre utilisateur au départ (aucune récupération),
+  pendant la récupération, au seul moment de l'écriture puis revenue, ou juste avant de conclure →
+  `false` ; isolation (aucune ligne d'un autre compte). **Contrôle négatif** : sans l'enveloppe,
+  8 des 11 tests d'origine échouent ;
+- `src/data/cloud/HttpTransport.test.ts` (+1 test, m1) : entrée non objet, table inconnue, clé absente
+  ou inexploitable, liste vide ou absente → `complete = false` ; réponse valide → `complete = true` ;
+- `src/components/ui/errorMessage.test.ts` (+2 cas de message, +1 test `isCloudConflict`, clé présente
+  dans les 24 langues) ;
+- `src/features/auth/CloudWorkspace.test.ts` (+1, application réelle, vrai SDK) : formulaire ouvert,
+  **autre champ** (couleur) modifié ailleurs, enregistrement du nom → message « données rechargées »,
+  serveur inchangé, **formulaire fermé**, cache à jour sans rechargement de page ; rouvert puis
+  enregistré : nom de B **et** couleur choisie ailleurs conservée. **Contrôle négatif** : sans la
+  fermeture du formulaire, le test échoue.
+
+**Qualification en navigateur réel** (pile Supabase **locale** : PostgreSQL 17.11, PostgREST,
+GoTrue ; deux contextes Chromium, même compte ; appareil B maintenu périmé jusqu'au conflit, seul le
+rechargement consécutif au conflit est autorisé ; client construit depuis `c6dca3c` + modifications
+V4.3 non commitées après corrections de la revue (M1, m1, m2), empreinte du diff `e7f3eae5…` ;
+scripts et preuves hors dépôt : `/workspaces/nexora-n2/v4-3/`, manifeste `SHA256SUMS`, 26 fichiers,
+`45c1202b…`) :
+**17 / 17** — A change la **couleur**, B (périmé) modifie le **nom** : détection (HTTP 409
+`version_conflict`), serveur inchangé et ligne identique à celle de A (aucune fusion), message
+« données rechargées » affiché en 144 ms, **formulaire fermé**, cache à jour sans rechargement de
+page ; rouvert puis enregistré : nom de B **et couleur de A conservée** (aucun écrasement) ;
+suppression ailleurs : formulaire fermé, compte retiré de B, aucune réactivation ; modification
+ailleurs contre suppression : formulaire fermé, rien supprimé ; isolation ; non-régression V4.2.
+**Non-régression V4.2 en navigateur réel** : recette P57 rejouée sur la pile locale avec le client
+V4.3 corrigé : 18 PASS, 0 FAIL, 1 NON TESTÉ (B1 réel, réserve connue) ; A1 49 942 ms. Les cas m1
+(réponse du serveur partiellement illisible) et m2 (changement de session au milieu du rechargement)
+ne sont pas reproductibles en navigateur contre un serveur conforme : ils sont qualifiés par les tests
+applicatifs (transport HTTP réel du SDK et serveur simulé), avec contrôles négatifs.
+
+**Corrections de la revue critique (02/12/2026)** :
+- **M1** (formulaire resté ouvert) : voir P60 ;
+- **m1** (liste de conflits incomplète) : une entrée illisible, inconnue ou inexploitable rend la
+  liste incomplète ; le rechargement est quand même lancé (il met le cache à jour), mais jamais déclaré
+  réussi. Contrôles négatifs : liste toujours déclarée complète → le test HTTP échoue ; drapeau ignoré
+  → 2 tests échouent ; validation des entrées retirée → 1 test échoue ;
+- **m2** (session pendant le rechargement) : session vérifiée au départ et juste avant de conclure,
+  récupération abandonnée pour cause de session → `false`. Contrôles négatifs : contrôle final retiré
+  → 1 test échoue ; récupération abandonnée ignorée → 1 test échoue ; ancien comportement (aucun
+  contrôle de session) → 4 tests échouent ;
+- délai réel de 10 s à travers l'enveloppe : délai retiré → le test échoue (attente illimitée).
+Pile locale détruite après les essais (0 conteneur, 0 volume). Serveur inchangé : les preuves de
+qualification `v41-local` et `v42-local` restent « propres, cohérents et complets » ; aucune
+requalification SQL/HTTP nécessaire.
+
+Points consignés en V4.3 :
+
+| # | Point | Statut | Lot |
+|---|---|---|---|
+| P60 | **Nouvel essai depuis un formulaire d'édition resté ouvert après un conflit** (relevé par la revue critique de V4.3, défaut M1) : le formulaire contient une copie complète de l'élément prise à son ouverture ; recommencé tel quel après le rechargement, il aurait réécrit **les autres champs** avec leurs anciennes valeurs, par-dessus les changements faits ailleurs, sans que l'utilisateur le voie (avant V4.3, le même essai reproduisait le conflit) | **corrigé** : les formulaires d'édition d'un élément existant sont fermés sur conflit ; l'utilisateur rouvre l'élément dans sa version rechargée. Vérifié de bout en bout pour les comptes (test d'interface avec contrôle négatif ; navigateur réel K1) ; autres formulaires : même correction, vérifiée par revue de code | V4.3 |
+| P61 | Traductions de la clé `cloud.write.conflictReloaded` (23 langues) non relues par des locuteurs natifs (comme P41, P48) | ouvert | V6 |
+| P62 | **Recette de V4.3 sur NEXORA-DEV non réalisée** : conflits qualifiés seulement en local (tests applicatifs, navigateur réel contre la pile Supabase locale). Une recette sur DEV exigerait des écritures sur un compte de test, deux navigateurs : autorisation distincte | ouvert | V4.3 (recette sur DEV) |
+| P63 | **Formulaire d'opération resté ouvert pendant la suppression de l'opération ailleurs** (relevé pendant la correction de la revue de V4.3) : le formulaire retrouve l'opération modifiée dans les données **en direct** (`TransactionForm.tsx`, `editing`) ; si la synchronisation la supprime (sans conflit) pendant que le formulaire reste ouvert, l'enregistrement pourrait **créer une nouvelle opération** au lieu d'échouer. **Déduction issue de la lecture du code, non testée** ; risque préexistant (depuis la synchronisation incrémentale de V4.2), **hors périmètre de V4.3**, non corrigé ; à confirmer par un test avant toute décision | ouvert (à qualifier) | décision séparée |
+
+État global : **V4.3** : développée et qualifiée en local (01/12/2026), aucun commit ; recette sur DEV
+non réalisée (P62) ; **V4.2** : P57 ouvert pour la seule réserve B1 ; **V4.4** : non commencée.
+
+Réserves toujours ouvertes après la partie locale de V4.3 : P62, P57 (B1 réel), P61, P63 (à qualifier),
+P56, P53, P8 (propriété assumée), P40 (atténué), P58, P38, P41, P45, P46, P48, P49.

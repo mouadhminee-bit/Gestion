@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge, CategoryIcon } from '@/components/ui/Misc';
 import { Dialog, useConfirm } from '@/components/ui/Dialog';
 import { Field, Input, Segmented, Select, Switch } from '@/components/ui/Field';
-import { errorMessage, useToast } from '@/components/ui/Toast';
+import { errorMessage, isCloudConflict, useToast } from '@/components/ui/Toast';
 import { accountsCSV, budgetsCSV, download, transactionsCSV } from '@/features/export';
 import { generateDemoData } from '@/data/demo';
 import { MAX_BACKUP_FILE_BYTES, fingerprintData, formatIssue, planRestore, undoStore, type RestorePlan } from '@/data/backup';
@@ -333,6 +333,7 @@ function CategoriesManager() {
       toast.success(t('cat.saved'));
       setForm(null);
     } catch (e) {
+      if (form.id && isCloudConflict(e)) setForm(null); // V4.3 : repartir de la version rechargée
       toast.error(errorMessage(e));
     }
   }

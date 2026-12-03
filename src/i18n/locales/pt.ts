@@ -1877,6 +1877,7 @@ const pt: Messages = {
   'cloud.loadError.denied': "O acesso aos seus dados foi recusado. Tente novamente; se o problema persistir, termine sessão e volte a iniciá-la.",
   'cloud.loadError.failed': "Não foi possível carregar todos os seus dados: nenhum dado incompleto foi guardado. Tente novamente; se o problema persistir, termine sessão.",
   'cloud.write.conflict': "Estes dados foram alterados entretanto (outro dispositivo ou outro separador): nada foi guardado. Recarregue a página e tente novamente.",
+  'cloud.write.conflictReloaded': "Estes dados foram alterados entretanto (outro dispositivo ou outro separador): nada foi guardado. Os dados atualizados acabaram de ser recarregados: volte a abrir o elemento para partir da versão atual e tente novamente, se necessário.",
   'cloud.write.unconfirmed': "O servidor não conseguiu confirmar a gravação. Verifique a ligação e tente novamente: será verificada antes de qualquer nova alteração.",
   'cloud.write.unavailable': "O serviço está temporariamente indisponível: nada foi guardado. Tente novamente dentro de instantes.",
   'cloud.write.denied': "A sua sessão não permite esta gravação: nada foi alterado. Termine sessão e volte a iniciar sessão.",

@@ -11,7 +11,7 @@ import { Dialog, useConfirm } from '@/components/ui/Dialog';
 import { Button } from '@/components/ui/Button';
 import { Field, Input, MoneyInput, Segmented, Select, Textarea, useAmountGuard } from '@/components/ui/Field';
 import { CategoryIcon } from '@/components/ui/Misc';
-import { errorMessage, useToast } from '@/components/ui/Toast';
+import { errorMessage, isCloudConflict, useToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/cn';
 import type { Category, ID, Transaction } from '@/domain/types';
 import { PAYMENT_METHOD_LABELS } from '@/domain/types';
@@ -213,6 +213,7 @@ function TransactionDialog({ args, onClose, onReopen }: { args: OpenArgs; onClos
       else onClose();
     } catch (e) {
       if (e instanceof ValidationError) setErrors(e.fields as ValidationErrors);
+      if (editing && isCloudConflict(e)) onClose(); // V4.3 : repartir de la version rechargée
       toast.error(errorMessage(e));
     } finally {
       setSaving(false);
@@ -232,6 +233,7 @@ function TransactionDialog({ args, onClose, onReopen }: { args: OpenArgs; onClos
       toast.success(tr('form.toast.deleted'));
       onClose();
     } catch (e) {
+      if (isCloudConflict(e)) onClose(); // V4.3
       toast.error(errorMessage(e));
     }
   }

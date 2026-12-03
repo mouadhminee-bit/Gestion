@@ -167,12 +167,20 @@ function parseDetails(details: unknown): Record<string, unknown> | null {
   }
 }
 
-/** Conflits renvoyés par le serveur, reconvertis (entrées illisibles ignorées). */
-function parseConflicts(details: Record<string, unknown> | null): VersionConflict[] {
+/**
+ * Conflits renvoyés par le serveur, reconvertis. `complete` est faux dès qu'une entrée est
+ * illisible, d'une table inconnue ou inexploitable, ou que la liste est absente ou vide (V4.3, m1) :
+ * le refus reste un conflit, mais le rechargement des lignes ne pourra pas être déclaré vérifié.
+ */
+function parseConflicts(details: Record<string, unknown> | null): { conflicts: VersionConflict[]; complete: boolean } {
   const list = Array.isArray(details?.conflicts) ? details.conflicts : [];
   const out: VersionConflict[] = [];
+  let complete = list.length > 0;
   for (const c of list) {
-    if (!isObject(c) || typeof c.table !== 'string' || !isObject(c.key)) continue;
+    if (!isObject(c) || typeof c.table !== 'string' || !isObject(c.key)) {
+      complete = false;
+      continue;
+    }
     try {
       const table = tableOfSql(c.table);
       out.push({
@@ -183,10 +191,10 @@ function parseConflicts(details: Record<string, unknown> | null): VersionConflic
         actualDeleted: typeof c.actualDeleted === 'boolean' ? c.actualDeleted : null,
       });
     } catch {
-      /* entrée illisible : ignorée, le refus reste un conflit */
+      complete = false; // entrée illisible : le refus reste un conflit, non vérifiable
     }
   }
-  return out;
+  return { conflicts: out, complete };
 }
 
 /** Résumé des détails d'un refus (motif, opération, table) — jamais de valeur métier. */
@@ -214,7 +222,10 @@ export function classifyRpcError(status: number, error: RpcError, timeoutMs = HT
   if (status >= 200 && status < 300) return ambiguous(`réponse illisible (HTTP ${status})`);
   if (status >= 500 || status === 408) return ambiguous(`erreur du serveur (HTTP ${status})`);
   const details = parseDetails(error.details);
-  if (message === 'version_conflict') return new CloudConflictError(parseConflicts(details));
+  if (message === 'version_conflict') {
+    const parsed = parseConflicts(details);
+    return new CloudConflictError(parsed.conflicts, { complete: parsed.complete });
+  }
   if (message === 'changeset_pending') return ambiguous('changeset_pending : lot encore en cours de traitement');
   if (message === 'invalid_row' && isTransientSqlstate(details?.sqlstate)) return new CloudTransientRejectionError('invalid_row', details.sqlstate, summary(details));
   if (PROTOCOL_CODES.has(message as CloudProtocolErrorCode)) return new CloudProtocolError(message as CloudProtocolErrorCode, summary(details));

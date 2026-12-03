@@ -117,13 +117,31 @@ export interface VersionConflict {
 /**
  * Conflit de version : au moins une ligne a changé sur le serveur depuis la dernière lecture.
  * Refus DÉFINITIF du lot entier : rien n'a été appliqué, ni sur le serveur ni dans le cache.
- * Les données doivent être rechargées (Lot 5) avant une nouvelle tentative.
+ * Les lignes concernées sont rechargées depuis le serveur par l'espace de travail Cloud (V4.3,
+ * R3 : `reloadOnConflict`) avant que l'erreur ne soit présentée ; jamais de fusion automatique.
  */
 export class CloudConflictError extends Error {
   readonly definitive = true;
-  constructor(public readonly conflicts: readonly VersionConflict[]) {
+  /**
+   * Rechargement des lignes concernées après le conflit (V4.3, R3) : `true` si toutes les lignes
+   * en conflit sont désormais dans le cache dans leur version serveur (ou plus récente), `false`
+   * si le rechargement n'a pas pu être confirmé, `null` s'il n'a pas été tenté. Renseigné par
+   * l'espace de travail Cloud (`cloudWorkspace.ts`) ; aucune fusion n'est jamais faite.
+   */
+  reloaded: boolean | null = null;
+  /**
+   * La liste `conflicts` identifie-t-elle TOUTES les lignes refusées par le serveur ? `false` si une
+   * entrée de la réponse était illisible, inconnue ou inexploitable (V4.3, m1) : le rechargement
+   * ne peut alors jamais être déclaré réussi.
+   */
+  readonly complete: boolean;
+  constructor(
+    public readonly conflicts: readonly VersionConflict[],
+    options: { complete?: boolean } = {},
+  ) {
     super(`Conflit de version : ${conflicts.length} ligne(s) modifiée(s) entre-temps (${conflicts.map((c) => c.table).filter((t, i, a) => a.indexOf(t) === i).join(', ')}). Rechargez les données.`);
     this.name = 'CloudConflictError';
+    this.complete = options.complete ?? true;
   }
 }
 

@@ -72,7 +72,7 @@ export function useToast(): ToastApi {
   return v;
 }
 
-type ErrorLike = { name?: unknown; code?: unknown; cause?: unknown; definitive?: unknown };
+type ErrorLike = { name?: unknown; code?: unknown; cause?: unknown; definitive?: unknown; reloaded?: unknown };
 
 /**
  * Écriture Cloud refusée ou non confirmée (V3.5) : message traduit, sans détail technique
@@ -84,7 +84,8 @@ function cloudErrorKey(e: unknown): MessageKey | null {
   const definitive = (x: ErrorLike): MessageKey => (x.name === 'CloudTransientRejectionError' ? 'cloud.write.unavailable' : x.name === 'CloudProtocolError' && x.code === 'unauthorized' ? 'cloud.write.denied' : 'cloud.write.rejected');
   switch (err.name) {
     case 'CloudConflictError':
-      return 'cloud.write.conflict';
+      // V4.3 (R3) : lignes en conflit rechargées → message « données rechargées » ; sinon, rechargement de la page.
+      return err.reloaded === true ? 'cloud.write.conflictReloaded' : 'cloud.write.conflict';
     case 'CloudCacheWriteError':
       return 'cloud.write.cacheStale';
     case 'CloudFeatureUnavailableError':
@@ -102,6 +103,17 @@ function cloudErrorKey(e: unknown): MessageKey | null {
     default:
       return null;
   }
+}
+
+/**
+ * Conflit de version Cloud (V4.3, R3) : les données ont changé ailleurs et viennent d'être
+ * rechargées. Un formulaire qui ÉDITE un élément existant à partir d'une copie complète doit alors
+ * être fermé : le recommencer tel quel réécrirait les autres champs avec leurs anciennes valeurs,
+ * par-dessus les changements faits ailleurs. Reconnu par le nom de l'erreur (aucun module Cloud
+ * importé).
+ */
+export function isCloudConflict(e: unknown): boolean {
+  return typeof e === 'object' && e !== null && (e as ErrorLike).name === 'CloudConflictError';
 }
 
 /** Message d'erreur lisible pour l'utilisateur, sans détails techniques sensibles. */

@@ -1877,6 +1877,7 @@ const sv: Messages = {
   'cloud.loadError.denied': "Åtkomsten till dina data nekades. Försök igen; om problemet kvarstår, logga ut och logga in igen.",
   'cloud.loadError.failed': "Dina data kunde inte läsas in fullständigt: inga ofullständiga data har sparats. Försök igen; om problemet kvarstår, logga ut.",
   'cloud.write.conflict': "Dessa data har ändrats under tiden (en annan enhet eller flik): inget har sparats. Läs in sidan igen och försök på nytt.",
+  'cloud.write.conflictReloaded': "Dessa data har ändrats under tiden (en annan enhet eller flik): inget har sparats. Aktuella data har just lästs in igen: öppna objektet igen för att utgå från den aktuella versionen och försök på nytt vid behov.",
   'cloud.write.unconfirmed': "Servern kunde inte bekräfta sparandet. Kontrollera anslutningen och försök igen: det kontrolleras före varje ny ändring.",
   'cloud.write.unavailable': "Tjänsten är tillfälligt otillgänglig: inget har sparats. Försök igen om en stund.",
   'cloud.write.denied': "Din session tillåter inte detta sparande: inget har ändrats. Logga ut och logga sedan in igen.",

@@ -435,3 +435,53 @@ describe('V4.2 — synchronisation incrémentale dans l’application (vrai SDK,
     await until(async () => (await b.databases()).join() === cloudCacheName(u2), 'seul le cache de B subsiste');
   });
 });
+
+describe('V4.3 — conflit dans l’application réelle (vrai SDK, serveur simulé)', () => {
+  const isRead = (r: RecordedRequest) => (r.method === 'GET' || r.method === 'HEAD') && r.path.startsWith('/rest/v1/') && !r.path.startsWith('/rest/v1/rpc/');
+  const bodyText = () => document.body.textContent ?? '';
+  const button = (label: string) => [...document.querySelectorAll('button')].find((x) => x.textContent?.includes(label) || x.getAttribute('aria-label') === label) ?? null;
+  const nameInput = () => document.querySelector<HTMLInputElement>('[role="dialog"] input[placeholder="Ex : Compte courant"]');
+
+  async function configured() {
+    const b = simBrowser();
+    browsers.push(b);
+    const uid = randomUUID();
+    await seed(b.sim.server, uid, { settings: [{ ...generateDemoData(uid, TODAY).settings, onboarded: true, displayName: 'Nadia' }], accounts: generateDemoData(uid, TODAY).accounts } as never);
+    b.seedSession(uid);
+    return { b, uid };
+  }
+
+  it('formulaire ouvert, AUTRE champ modifié ailleurs entre-temps : message « données rechargées », formulaire FERMÉ, liste à jour sans rechargement ; rouvert puis enregistré, le changement fait ailleurs est CONSERVÉ (aucun écrasement)', async () => {
+    const { b, uid } = await configured();
+    const tab = await openApp(b, { sync: true });
+    await until(() => inApp(tab), 'application');
+    await tab.go('/accounts');
+    const server = b.sim.server;
+    const target = server.rows(uid, 'accounts')[0] as { id: string; name: string; color: string };
+    const otherColor = target.color === '#123456' ? '#654321' : '#123456';
+    await until(() => !!button(`Modifier ${target.name}`), 'compte affiché');
+    await act(async () => button(`Modifier ${target.name}`)!.click());
+    await until(() => !!nameInput(), 'formulaire ouvert');
+    // Autre appareil : change la COULEUR du même compte (v2) pendant que le formulaire de B est ouvert.
+    const row = server.entry(uid, 'accounts', target.id)!.row;
+    await commitAs(server, uid, [put('accounts', { ...row, color: otherColor }, 1)]);
+    const reads = b.sim.requests.filter(isRead).length;
+    await tab.type(nameInput()!, 'Saisie locale');
+    await act(async () => button(fr['common.save'])!.click());
+    await until(() => bodyText().includes(fr['cloud.write.conflictReloaded']), 'message de conflit (données rechargées)');
+    // Rien d'enregistré, rien fusionné : le serveur garde la version de l'autre appareil.
+    expect(server.entry(uid, 'accounts', target.id)).toMatchObject({ version: 2, row: { name: target.name, color: otherColor } });
+    // Formulaire FERMÉ : la copie périmée (ancienne couleur) ne peut plus être renvoyée telle quelle.
+    await until(() => !nameInput(), 'formulaire fermé');
+    await until(async () => (await tab.space().reader.snapshot())!.accounts.find((a) => a.id === target.id)?.color === otherColor, 'cache rechargé');
+    expect(b.sim.requests.filter(isRead).length).toBe(reads); // aucun rechargement de page
+    // L'utilisateur rouvre l'élément (version rechargée), refait sa modification et enregistre.
+    await act(async () => button(`Modifier ${target.name}`)!.click());
+    await until(() => !!nameInput(), 'formulaire rouvert');
+    await tab.type(nameInput()!, 'Saisie locale');
+    await act(async () => button(fr['common.save'])!.click());
+    await until(() => server.entry(uid, 'accounts', target.id)?.version === 3, 'modification enregistrée');
+    // Aucun écrasement : le nom de B ET la couleur choisie ailleurs.
+    expect(server.entry(uid, 'accounts', target.id)!.row).toMatchObject({ name: 'Saisie locale', color: otherColor });
+  });
+});

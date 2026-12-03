@@ -1877,6 +1877,7 @@ const zh: Messages = {
   'cloud.loadError.denied': "访问您的数据被拒绝。请重试；如果问题仍然存在，请退出登录后重新登录。",
   'cloud.loadError.failed': "未能完整加载您的数据：未保存任何不完整的数据。请重试；如果问题仍然存在，请退出登录。",
   'cloud.write.conflict': "这些数据在此期间已被修改（其他设备或标签页）：未保存任何内容。请重新加载页面后重试。",
+  'cloud.write.conflictReloaded': "这些数据在此期间已被修改（其他设备或标签页）：未保存任何内容。最新数据已重新加载：请重新打开该项目，从最新版本开始，然后视需要重试。",
   'cloud.write.unconfirmed': "服务器未能确认保存。请检查网络连接后重试：在进行任何新的修改之前会先核实。",
   'cloud.write.unavailable': "服务暂时不可用：未保存任何内容。请稍后重试。",
   'cloud.write.denied': "您的会话不允许此次保存：未修改任何内容。请退出登录后重新登录。",

@@ -1877,6 +1877,7 @@ const id: Messages = {
   'cloud.loadError.denied': "Akses ke data Anda ditolak. Coba lagi; jika masalah berlanjut, keluar lalu masuk kembali.",
   'cloud.loadError.failed': "Data Anda tidak dapat dimuat sepenuhnya: tidak ada data tidak lengkap yang disimpan. Coba lagi; jika masalah berlanjut, keluar.",
   'cloud.write.conflict': "Data ini telah diubah sementara itu (perangkat atau tab lain): tidak ada yang disimpan. Muat ulang halaman, lalu coba lagi.",
+  'cloud.write.conflictReloaded': "Data ini telah diubah sementara itu (perangkat atau tab lain): tidak ada yang disimpan. Data terbaru baru saja dimuat ulang: buka kembali item tersebut agar mulai dari versi terbaru, lalu coba lagi jika perlu.",
   'cloud.write.unconfirmed': "Server tidak dapat mengonfirmasi penyimpanan. Periksa koneksi Anda, lalu coba lagi: penyimpanan akan diperiksa sebelum perubahan baru apa pun.",
   'cloud.write.unavailable': "Layanan sedang tidak tersedia: tidak ada yang disimpan. Coba lagi sebentar lagi.",
   'cloud.write.denied': "Sesi Anda tidak mengizinkan penyimpanan ini: tidak ada yang diubah. Keluar, lalu masuk kembali.",

@@ -167,6 +167,28 @@ describe('V3.3 — réponses et erreurs du serveur', () => {
     const e2 = await refusal(transport.commit(lot(uid, [putAccount(acc, 1)])));
     expect(e2).toBeInstanceOf(CloudConflictError);
     expect((e2 as CloudConflictError).conflicts).toEqual([]);
+    expect((e as CloudConflictError).complete).toBe(true); // toutes les entrées identifiées
+    expect((e2 as CloudConflictError).complete).toBe(false); // détails illisibles
+  });
+
+  it('V4.3 (m1) : une seule entrée illisible, inconnue ou inexploitable rend la liste INCOMPLÈTE (le refus reste un conflit)', async () => {
+    const { sim, uid, transport, acc } = setup();
+    const valid = { table: 'accounts', key: { id: acc.id }, expectedVersion: 1, actualVersion: 3, actualDeleted: false };
+    const cases: [string, unknown][] = [
+      ['entrée non objet', [valid, 'illisible']],
+      ['table inconnue', [valid, { ...valid, table: 'table_inconnue' }]],
+      ['clé absente', [valid, { table: 'accounts', expectedVersion: 1, actualVersion: 2 }]],
+      ['clé inexploitable', [valid, { table: 'recurring_occurrences', key: { rule_id: acc.id }, expectedVersion: 1, actualVersion: 2 }]],
+      ['liste vide', []],
+      ['liste absente', undefined],
+    ];
+    for (const [label, conflicts] of cases) {
+      sim.respondNext(pg(409, 'PT409', 'version_conflict', conflicts === undefined ? {} : { conflicts }));
+      const e = await refusal(transport.commit(lot(uid, [putAccount(acc, 1)])));
+      expect(e, label).toBeInstanceOf(CloudConflictError);
+      expect((e as CloudConflictError).complete, label).toBe(false);
+      if (Array.isArray(conflicts) && conflicts.length) expect((e as CloudConflictError).conflicts, label).toEqual([{ table: 'accounts', key: acc.id, expectedVersion: 1, actualVersion: 3, actualDeleted: false }]);
+    }
   });
 
   it.each([

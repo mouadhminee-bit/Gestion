@@ -1877,6 +1877,7 @@ const ro: Messages = {
   'cloud.loadError.denied': "Accesul la datele dumneavoastră a fost refuzat. Reîncercați; dacă problema persistă, deconectați-vă și conectați-vă din nou.",
   'cloud.loadError.failed': "Datele dumneavoastră nu au putut fi încărcate complet: nu a fost salvată nicio dată incompletă. Reîncercați; dacă problema persistă, deconectați-vă.",
   'cloud.write.conflict': "Aceste date au fost modificate între timp (alt dispozitiv sau altă filă): nu s-a salvat nimic. Reîncărcați pagina, apoi reîncercați.",
+  'cloud.write.conflictReloaded': "Aceste date au fost modificate între timp (alt dispozitiv sau altă filă): nu s-a salvat nimic. Datele actualizate tocmai au fost reîncărcate: redeschideți elementul pentru a porni de la versiunea actuală, apoi reîncercați dacă este necesar.",
   'cloud.write.unconfirmed': "Serverul nu a putut confirma salvarea. Verificați conexiunea, apoi reîncercați: va fi verificată înaintea oricărei noi modificări.",
   'cloud.write.unavailable': "Serviciul este momentan indisponibil: nu s-a salvat nimic. Reîncercați peste câteva clipe.",
   'cloud.write.denied': "Sesiunea dumneavoastră nu permite această salvare: nu s-a modificat nimic. Deconectați-vă, apoi conectați-vă din nou.",

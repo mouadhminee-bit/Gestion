@@ -1877,6 +1877,7 @@ const es: Messages = {
   'cloud.loadError.denied': "Se ha denegado el acceso a tus datos. Inténtalo de nuevo; si el problema persiste, cierra sesión y vuelve a iniciarla.",
   'cloud.loadError.failed': "No se pudieron cargar todos tus datos: no se ha guardado ningún dato incompleto. Inténtalo de nuevo; si el problema persiste, cierra sesión.",
   'cloud.write.conflict': "Estos datos se modificaron mientras tanto (otro dispositivo u otra pestaña): no se ha guardado nada. Recarga la página y vuelve a intentarlo.",
+  'cloud.write.conflictReloaded': "Estos datos se modificaron mientras tanto (otro dispositivo u otra pestaña): no se ha guardado nada. Los datos actualizados se acaban de recargar: vuelve a abrir el elemento para partir de la versión actual y vuelve a intentarlo si es necesario.",
   'cloud.write.unconfirmed': "El servidor no pudo confirmar el guardado. Comprueba tu conexión y vuelve a intentarlo: se verificará antes de cualquier nuevo cambio.",
   'cloud.write.unavailable': "El servicio no está disponible temporalmente: no se ha guardado nada. Inténtalo de nuevo en un momento.",
   'cloud.write.denied': "Tu sesión no permite este guardado: no se ha modificado nada. Cierra sesión y vuelve a iniciarla.",

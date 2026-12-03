@@ -1877,6 +1877,7 @@ const pl: Messages = {
   'cloud.loadError.denied': "Odmówiono dostępu do Twoich danych. Spróbuj ponownie; jeśli problem nie ustąpi, wyloguj się i zaloguj ponownie.",
   'cloud.loadError.failed': "Nie udało się wczytać wszystkich danych: nie zapisano żadnych niepełnych danych. Spróbuj ponownie; jeśli problem nie ustąpi, wyloguj się.",
   'cloud.write.conflict': "Te dane zostały w międzyczasie zmienione (inne urządzenie lub karta): nic nie zapisano. Odśwież stronę i spróbuj ponownie.",
+  'cloud.write.conflictReloaded': "Te dane zostały w międzyczasie zmienione (inne urządzenie lub karta): nic nie zapisano. Aktualne dane zostały właśnie ponownie wczytane: otwórz element ponownie, aby zacząć od aktualnej wersji, i w razie potrzeby spróbuj ponownie.",
   'cloud.write.unconfirmed': "Serwer nie potwierdził zapisu. Sprawdź połączenie i spróbuj ponownie: zostanie on sprawdzony przed każdą nową zmianą.",
   'cloud.write.unavailable': "Usługa jest chwilowo niedostępna: nic nie zapisano. Spróbuj ponownie za chwilę.",
   'cloud.write.denied': "Twoja sesja nie pozwala na ten zapis: nic nie zmieniono. Wyloguj się, a następnie zaloguj ponownie.",

@@ -7,7 +7,7 @@ import { Badge, CategoryIcon, EmptyState, ProgressBar, ProgressRing } from '@/co
 import { Dialog, useConfirm } from '@/components/ui/Dialog';
 import { Field, Input, MoneyInput, Select, useAmountGuard } from '@/components/ui/Field';
 import { InfoTip } from '@/components/ui/Tooltip';
-import { errorMessage, useToast } from '@/components/ui/Toast';
+import { errorMessage, isCloudConflict, useToast } from '@/components/ui/Toast';
 import { useMonthData } from '@/features/hooks';
 import { budgetsCSV, download } from '@/features/export';
 import type { BudgetLine } from '@/domain/calc/budgets';
@@ -73,6 +73,7 @@ export default function Budgets() {
       toast.success(edit.follow ? t('budget.savedFollowing', { month: fmt.month(month), count: edit.follow }) : t('budget.saved'));
       setEdit(null);
     } catch (e) {
+      if (edit.existing && isCloudConflict(e)) setEdit(null); // V4.3 : repartir de la version rechargée
       toast.error(errorMessage(e));
     }
   }

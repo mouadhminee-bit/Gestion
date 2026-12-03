@@ -8,7 +8,7 @@ import { Badge, EmptyState } from '@/components/ui/Misc';
 import { Dialog, useConfirm } from '@/components/ui/Dialog';
 import { Field, Input, MoneyInput, Select, Textarea, useAmountGuard } from '@/components/ui/Field';
 import { Tooltip } from '@/components/ui/Tooltip';
-import { errorMessage, useToast } from '@/components/ui/Toast';
+import { errorMessage, isCloudConflict, useToast } from '@/components/ui/Toast';
 import { ChartTooltip, LegendDot, NoData, SERIES, useChart } from '@/components/charts/ChartKit';
 import { ASSET_CLASS_LABELS, computeNetWorth, latestValuation, netWorthHistory, type AssetClass } from '@/domain/calc/networth';
 import { addMonthsToKey, formatMonthShort, monthKey } from '@/domain/dates';
@@ -57,6 +57,7 @@ export default function NetWorth() {
       toast.success(t('nw.assetSaved'));
       setAssetForm(null);
     } catch (e) {
+      if (assetForm.id && isCloudConflict(e)) setAssetForm(null); // V4.3 : repartir de la version rechargée
       toast.error(errorMessage(e));
     }
   }

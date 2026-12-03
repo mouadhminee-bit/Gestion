@@ -1877,6 +1877,7 @@ const it: Messages = {
   'cloud.loadError.denied': "L'accesso ai tuoi dati è stato negato. Riprova; se il problema persiste, esci e accedi di nuovo.",
   'cloud.loadError.failed': "Non è stato possibile caricare completamente i tuoi dati: nessun dato incompleto è stato salvato. Riprova; se il problema persiste, esci.",
   'cloud.write.conflict': "Questi dati sono stati modificati nel frattempo (altro dispositivo o altra scheda): non è stato salvato nulla. Ricarica la pagina, poi riprova.",
+  'cloud.write.conflictReloaded': "Questi dati sono stati modificati nel frattempo (altro dispositivo o altra scheda): non è stato salvato nulla. I dati aggiornati sono appena stati ricaricati: riapri l’elemento per ripartire dalla versione aggiornata, poi riprova se necessario.",
   'cloud.write.unconfirmed': "Il server non ha potuto confermare il salvataggio. Controlla la connessione, poi riprova: verrà verificato prima di ogni nuova modifica.",
   'cloud.write.unavailable': "Il servizio è momentaneamente non disponibile: non è stato salvato nulla. Riprova tra un istante.",
   'cloud.write.denied': "La tua sessione non consente questo salvataggio: non è stato modificato nulla. Esci, poi accedi di nuovo.",

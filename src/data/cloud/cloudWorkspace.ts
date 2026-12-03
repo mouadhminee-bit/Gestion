@@ -11,20 +11,25 @@
  *  - `sync` (V4.2) : synchronisation incrémentale du MÊME cache (`CloudSync`), démarrée à
  *    l'ouverture (retour au premier plan, retour du réseau, toutes les 50 s), dans la même file
  *    d'opérations que le dépôt ; absente sans source de récupération ;
+ *  - conflits (V4.3, R3 : `reloadOnConflict`) : une écriture refusée pour conflit de version
+ *    (`CloudConflictError`, rien d'enregistré) déclenche le rechargement des lignes concernées par
+ *    la synchronisation, AVANT que l'erreur ne soit rendue ; l'erreur indique si ce rechargement a
+ *    abouti (`reloaded`), pour le message affiché. Aucune fusion, aucune nouvelle tentative
+ *    automatique : c'est l'utilisateur qui recommence, à partir des données rechargées ;
  *  - `close()` : arrête la synchronisation (aucune écriture ne peut plus avoir lieu) PUIS ferme la
  *    connexion au cache (la suppression du cache à la déconnexion, D6, n'est alors pas retardée
  *    par cet onglet ; aucune réouverture automatique).
  * Le cache est toujours `nexora-cache-<uid>` : la base locale `nexora` n'est jamais ouverte.
  */
 import type { DexieOptions } from 'dexie';
-import type { NexoraRepository } from '../contracts';
+import { REPOSITORY_METHODS, type NexoraRepository } from '../contracts';
 import type { ID } from '@/domain/types';
 import { CloudCacheDB, cloudCacheName } from './CloudCacheDB';
 import { CloudRepository } from './CloudRepository';
 import { createCloudSnapshotReader, type SnapshotSource } from './CloudSnapshotReader';
 import type { CloudReadSource } from './CloudReader';
 import { CloudSync, createOperationQueue } from './CloudSync';
-import type { CloudTransport } from './transport';
+import { CloudConflictError, type CloudTransport } from './transport';
 
 /** Fonction non disponible en mode Cloud (jusqu'à V5) : refusée, sans aucune lecture ni écriture. */
 export class CloudFeatureUnavailableError extends Error {
@@ -58,6 +63,30 @@ export function guardUnsupported(repo: NexoraRepository): NexoraRepository {
   });
 }
 
+const REPOSITORY_METHOD_SET = new Set<string>(REPOSITORY_METHODS);
+
+/**
+ * Traitement des conflits (V4.3, R3), EXTÉRIEUR au dépôt (contrat de `CloudRepository` inchangé) :
+ * toute méthode du dépôt rejetée par un `CloudConflictError` attend le rechargement des lignes en
+ * conflit (`CloudSync.reloadAfterConflict`), puis rejette LA MÊME erreur, marquée `reloaded`. Le
+ * rechargement s'exécute après la fin de l'opération refusée (même file d'opérations) : il ne
+ * peut pas la croiser. Sans synchronisation : erreur inchangée (`reloaded` nul).
+ */
+export function reloadOnConflict(repo: NexoraRepository, sync: CloudSync | null): NexoraRepository {
+  if (!sync) return repo;
+  return new Proxy(repo, {
+    get(target, prop) {
+      const value = Reflect.get(target, prop, target);
+      if (typeof value !== 'function' || typeof prop !== 'string' || !REPOSITORY_METHOD_SET.has(prop)) return value;
+      return (...args: unknown[]) =>
+        (value as (...a: unknown[]) => Promise<unknown>).apply(target, args).catch(async (e: unknown) => {
+          if (e instanceof CloudConflictError && e.reloaded === null) e.reloaded = await sync.reloadAfterConflict(e.conflicts, { complete: e.complete });
+          throw e;
+        });
+    },
+  });
+}
+
 export interface CloudWorkspace {
   readonly userId: ID;
   readonly repo: NexoraRepository;
@@ -87,9 +116,9 @@ export function createCloudWorkspacePort(deps: CloudWorkspaceDeps): CloudWorkspa
     open(userId) {
       const cache = new CloudCacheDB(cloudCacheName(userId), { userId, dexie });
       const queue = createOperationQueue();
-      const repo = guardUnsupported(new CloudRepository(userId, { cache, transport: deps.transport, queue }));
-      const reader = createCloudSnapshotReader(cache, userId);
       const sync = deps.source ? new CloudSync({ userId, cache, source: deps.source, queue }) : null;
+      const repo = guardUnsupported(reloadOnConflict(new CloudRepository(userId, { cache, transport: deps.transport, queue }), sync));
+      const reader = createCloudSnapshotReader(cache, userId);
       sync?.start(); // déclencheurs du navigateur (aucun hors navigateur)
       return {
         userId,

@@ -1877,6 +1877,7 @@ const nl: Messages = {
   'cloud.loadError.denied': "De toegang tot je gegevens is geweigerd. Probeer het opnieuw; blijft het probleem bestaan, log dan uit en weer in.",
   'cloud.loadError.failed': "Je gegevens konden niet volledig worden geladen: er zijn geen onvolledige gegevens opgeslagen. Probeer het opnieuw; blijft het probleem bestaan, log dan uit.",
   'cloud.write.conflict': "Deze gegevens zijn intussen gewijzigd (ander apparaat of ander tabblad): er is niets opgeslagen. Laad de pagina opnieuw en probeer het nog eens.",
+  'cloud.write.conflictReloaded': "Deze gegevens zijn intussen gewijzigd (ander apparaat of ander tabblad): er is niets opgeslagen. De actuele gegevens zijn zojuist opnieuw geladen: open het item opnieuw om van de actuele versie uit te gaan en probeer het zo nodig nog eens.",
   'cloud.write.unconfirmed': "De server kon het opslaan niet bevestigen. Controleer je verbinding en probeer het opnieuw: het wordt gecontroleerd vóór elke nieuwe wijziging.",
   'cloud.write.unavailable': "De dienst is tijdelijk niet beschikbaar: er is niets opgeslagen. Probeer het zo meteen opnieuw.",
   'cloud.write.denied': "Je sessie staat dit opslaan niet toe: er is niets gewijzigd. Log uit en log opnieuw in.",

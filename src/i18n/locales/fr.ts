@@ -1917,6 +1917,7 @@ const fr = {
   'cloud.loadError.denied': "L’accès à vos données a été refusé. Réessayez ; si le problème persiste, déconnectez-vous puis reconnectez-vous.",
   'cloud.loadError.failed': "Vos données n’ont pas pu être chargées complètement : aucune donnée incomplète n’a été enregistrée. Réessayez ; si le problème persiste, déconnectez-vous.",
   'cloud.write.conflict': "Ces données ont été modifiées entre-temps (autre appareil ou autre onglet) : rien n’a été enregistré. Rechargez la page, puis recommencez.",
+  'cloud.write.conflictReloaded': "Ces données ont été modifiées entre-temps (autre appareil ou autre onglet) : rien n’a été enregistré. Les données à jour viennent d’être rechargées : rouvrez l’élément pour repartir de la version à jour, puis recommencez si nécessaire.",
   'cloud.write.unconfirmed': "L’enregistrement n’a pas pu être confirmé par le serveur. Vérifiez votre connexion, puis réessayez : il sera vérifié avant toute nouvelle modification.",
   'cloud.write.unavailable': "Le service est momentanément indisponible : rien n’a été enregistré. Réessayez dans un instant.",
   'cloud.write.denied': "Votre session ne permet pas cet enregistrement : rien n’a été modifié. Déconnectez-vous, puis reconnectez-vous.",

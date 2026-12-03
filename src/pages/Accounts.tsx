@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge, EmptyState } from '@/components/ui/Misc';
 import { Dialog, useConfirm } from '@/components/ui/Dialog';
 import { Field, Input, MoneyInput, Select, Switch, Textarea, useAmountGuard } from '@/components/ui/Field';
-import { errorMessage, useToast } from '@/components/ui/Toast';
+import { errorMessage, isCloudConflict, useToast } from '@/components/ui/Toast';
 import { ChartTooltip, useChart } from '@/components/charts/ChartKit';
 import { useBalances } from '@/features/hooks';
 import { useTransactionForm } from '@/features/transactions/TransactionForm';
@@ -60,6 +60,7 @@ export default function Accounts() {
       setForm(null);
     } catch (e) {
       if (e instanceof ValidationError) setErrors(e.fields);
+      if (form.id && isCloudConflict(e)) setForm(null); // V4.3 : repartir de la version rechargée (aucune réécriture des anciennes valeurs)
       toast.error(errorMessage(e));
     }
   }
@@ -77,6 +78,7 @@ export default function Accounts() {
       toast.success(tr('acc.deleted'));
       setForm(null);
     } catch (e) {
+      if (isCloudConflict(e)) setForm(null); // V4.3
       toast.error(errorMessage(e));
     }
   }

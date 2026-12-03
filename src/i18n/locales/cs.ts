@@ -1877,6 +1877,7 @@ const cs: Messages = {
   'cloud.loadError.denied': "Přístup k vašim datům byl odepřen. Zkuste to znovu; pokud problém přetrvává, odhlaste se a znovu se přihlaste.",
   'cloud.loadError.failed': "Vaše data se nepodařilo načíst úplně: žádná neúplná data nebyla uložena. Zkuste to znovu; pokud problém přetrvává, odhlaste se.",
   'cloud.write.conflict': "Tato data byla mezitím změněna (jiné zařízení nebo karta): nic nebylo uloženo. Načtěte stránku znovu a zkuste to znovu.",
+  'cloud.write.conflictReloaded': "Tato data byla mezitím změněna (jiné zařízení nebo karta): nic nebylo uloženo. Aktuální data byla právě znovu načtena: otevřete položku znovu, abyste vycházeli z aktuální verze, a v případě potřeby to zkuste znovu.",
   'cloud.write.unconfirmed': "Server nemohl potvrdit uložení. Zkontrolujte připojení a zkuste to znovu: bude ověřeno před každou další změnou.",
   'cloud.write.unavailable': "Služba je dočasně nedostupná: nic nebylo uloženo. Zkuste to za chvíli znovu.",
   'cloud.write.denied': "Vaše relace toto uložení neumožňuje: nic nebylo změněno. Odhlaste se a znovu se přihlaste.",

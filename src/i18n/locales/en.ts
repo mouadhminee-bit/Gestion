@@ -1877,6 +1877,7 @@ const en: Messages = {
   'cloud.loadError.denied': "Access to your data was denied. Try again; if the problem persists, sign out and sign back in.",
   'cloud.loadError.failed': "Your data could not be fully loaded: no incomplete data was saved. Try again; if the problem persists, sign out.",
   'cloud.write.conflict': "This data was changed in the meantime (another device or tab): nothing was saved. Reload the page, then try again.",
+  'cloud.write.conflictReloaded': "This data was changed in the meantime (another device or tab): nothing was saved. The latest data has just been reloaded: reopen the item to start from the latest version, then try again if needed.",
   'cloud.write.unconfirmed': "The server could not confirm the save. Check your connection, then try again: it will be checked before any new change.",
   'cloud.write.unavailable': "The service is temporarily unavailable: nothing was saved. Try again in a moment.",
   'cloud.write.denied': "Your session does not allow this save: nothing was changed. Sign out, then sign in again.",

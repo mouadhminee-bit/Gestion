@@ -1877,6 +1877,7 @@ const tr: Messages = {
   'cloud.loadError.denied': "Verilerinize erişim reddedildi. Yeniden deneyin; sorun devam ederse çıkış yapıp yeniden giriş yapın.",
   'cloud.loadError.failed': "Verileriniz tam olarak yüklenemedi: eksik veri kaydedilmedi. Yeniden deneyin; sorun devam ederse çıkış yapın.",
   'cloud.write.conflict': "Bu veriler bu arada değiştirildi (başka bir cihaz veya sekme): hiçbir şey kaydedilmedi. Sayfayı yeniden yükleyin ve tekrar deneyin.",
+  'cloud.write.conflictReloaded': "Bu veriler bu arada değiştirildi (başka bir cihaz veya sekme): hiçbir şey kaydedilmedi. Güncel veriler az önce yeniden yüklendi: güncel sürümden başlamak için öğeyi yeniden açın, gerekirse tekrar deneyin.",
   'cloud.write.unconfirmed': "Sunucu kaydı onaylayamadı. Bağlantınızı kontrol edip tekrar deneyin: yeni bir değişiklikten önce doğrulanacaktır.",
   'cloud.write.unavailable': "Hizmet geçici olarak kullanılamıyor: hiçbir şey kaydedilmedi. Birazdan tekrar deneyin.",
   'cloud.write.denied': "Oturumunuz bu kayda izin vermiyor: hiçbir şey değiştirilmedi. Çıkış yapıp yeniden giriş yapın.",

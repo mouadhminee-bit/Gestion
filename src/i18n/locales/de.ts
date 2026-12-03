@@ -1877,6 +1877,7 @@ const de: Messages = {
   'cloud.loadError.denied': "Der Zugriff auf Ihre Daten wurde verweigert. Versuchen Sie es erneut; besteht das Problem weiter, melden Sie sich ab und wieder an.",
   'cloud.loadError.failed': "Ihre Daten konnten nicht vollständig geladen werden: Es wurden keine unvollständigen Daten gespeichert. Versuchen Sie es erneut; besteht das Problem weiter, melden Sie sich ab.",
   'cloud.write.conflict': "Diese Daten wurden zwischenzeitlich geändert (anderes Gerät oder anderer Tab): Es wurde nichts gespeichert. Laden Sie die Seite neu und versuchen Sie es erneut.",
+  'cloud.write.conflictReloaded': "Diese Daten wurden zwischenzeitlich geändert (anderes Gerät oder anderer Tab): Es wurde nichts gespeichert. Die aktuellen Daten wurden soeben neu geladen: Öffnen Sie das Element erneut, um von der aktuellen Version auszugehen, und versuchen Sie es bei Bedarf erneut.",
   'cloud.write.unconfirmed': "Der Server konnte das Speichern nicht bestätigen. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut: Es wird vor jeder neuen Änderung überprüft.",
   'cloud.write.unavailable': "Der Dienst ist vorübergehend nicht verfügbar: Es wurde nichts gespeichert. Versuchen Sie es gleich noch einmal.",
   'cloud.write.denied': "Ihre Sitzung erlaubt dieses Speichern nicht: Es wurde nichts geändert. Melden Sie sich ab und wieder an.",

@@ -39,11 +39,13 @@ import type { Key } from '../storage';
 import { PRIMARY_KEYS, type TableName } from '../tables';
 import { CloudCacheDB, PULL_STATE_ID, SERVER_VERSIONS_TABLE, SYNC_STATE_TABLE, XID8_TEXT, isNewerVersion } from './CloudCacheDB';
 import { CloudReadError, type CloudReadSource } from './CloudReader';
-import { MappingError, deserializeRow, tableOfSql, type CloudTableName } from './mapping';
-import { keyString } from './transport';
+import { CLOUD_TABLES, MappingError, deserializeRow, tableOfSql, type CloudTableName } from './mapping';
+import { keyString, type VersionConflict } from './transport';
 
 /** Taille d'une page de récupération (maximum de `pull_changes`). */
 export const PULL_PAGE_SIZE = 1000;
+/** Attente maximale du rechargement après un conflit avant de présenter l'erreur (V4.3). */
+export const CONFLICT_RELOAD_TIMEOUT_MS = 10_000;
 /**
  * Synchronisation périodique (D7). 50 s et non 60 s (décision R1, P57) : une création confirmée
  * juste après la borne d'une synchronisation n'apparaît qu'à la suivante, soit au plus la période
@@ -372,6 +374,60 @@ export class CloudSync {
       env.document.removeEventListener('visibilitychange', onVisibility);
       env.clearInterval(timer);
     };
+  }
+
+  /**
+   * Rechargement des lignes en conflit (V4.3, R3) : une récupération des changements (même
+   * mécanisme, même file, mêmes contrôles qu'une synchronisation), puis vérification, clé par clé,
+   * que le cache contient désormais la version serveur constatée par le conflit (ou une plus
+   * récente). Aucune fusion : chaque ligne est remplacée entière par la version du serveur (règle
+   * de la version la plus haute). `true` UNIQUEMENT si toutes les conditions suivantes sont réunies :
+   *  - la liste des conflits est complète (`complete`, m1) et chaque entrée est exploitable (table
+   *    synchronisée, clé, version serveur entière ≥ 1) : sinon les lignes refusées ne sont pas
+   *    toutes identifiées ;
+   *  - la session est celle de l'utilisateur de l'espace au départ ET juste avant de conclure, et la
+   *    récupération n'a pas été abandonnée pour cause de session (m2) ;
+   *  - l'espace n'est ni fermé ni révoqué, et l'attente n'a pas dépassé `timeoutMs` (au-delà : la
+   *    synchronisation se poursuit en arrière-plan) ;
+   *  - chaque ligne est dans le cache dans la version serveur constatée, ou plus récente.
+   * Dans tous les autres cas : `false` (message de repli : recharger la page).
+   */
+  async reloadAfterConflict(conflicts: readonly VersionConflict[], options: { complete?: boolean; timeoutMs?: number } = {}): Promise<boolean> {
+    const { complete = true, timeoutMs = CONFLICT_RELOAD_TIMEOUT_MS } = options;
+    if (this.stopped || !conflicts.length) return false;
+    const { cache, source, userId } = this.options;
+    const sessionIsUser = async () => {
+      try {
+        return (await source.sessionUserId()) === userId;
+      } catch {
+        return false;
+      }
+    };
+    if (!(await sessionIsUser())) return false; // m2 : jamais de rechargement pour une autre session
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(() => resolve('timeout'), timeoutMs);
+    });
+    try {
+      // La récupération est lancée même si la liste est incomplète : elle met le cache à jour.
+      const outcome = await Promise.race([this.request(), timeout]);
+      if (outcome === 'timeout' || !this.ctx.isCurrent()) return false;
+      if (outcome.status === 'skipped' && outcome.reason !== 'no_cursor') return false; // session changée, espace fermé
+      if (!complete) return false; // m1 : lignes refusées non toutes identifiées
+      const tables = new Set<string>(CLOUD_TABLES);
+      for (const c of conflicts) {
+        const keyOk = typeof c.key === 'string' ? c.key.length > 0 : Array.isArray(c.key) && c.key.length > 0 && c.key.every((k) => typeof k === 'string' && k.length > 0);
+        if (!tables.has(c.table) || !keyOk || c.actualVersion === null || !Number.isSafeInteger(c.actualVersion) || c.actualVersion < 1) return false;
+        const known = await cache.serverVersions.get([c.table, keyString(c.key)]);
+        if (!known || known.version < c.actualVersion) return false;
+      }
+      // m2 : la session doit TOUJOURS être celle de l'utilisateur au moment de conclure.
+      return this.ctx.isCurrent() && (await sessionIsUser()) && this.ctx.isCurrent();
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /** Arrêt définitif : déclencheurs retirés, synchronisation en cours rendue caduque (aucune écriture). */

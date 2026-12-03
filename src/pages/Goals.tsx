@@ -7,7 +7,7 @@ import { Badge, CategoryIcon, EmptyState, ProgressBar, ProgressRing } from '@/co
 import { Dialog, useConfirm } from '@/components/ui/Dialog';
 import { Field, Input, MoneyInput, Segmented, Select, Switch, Textarea, useAmountGuard } from '@/components/ui/Field';
 import { InfoTip } from '@/components/ui/Tooltip';
-import { errorMessage, useToast } from '@/components/ui/Toast';
+import { errorMessage, isCloudConflict, useToast } from '@/components/ui/Toast';
 import { useBalances } from '@/features/hooks';
 import { ValidationError } from '@/data/repository';
 import type { GoalPriority, GoalStatus, SavingsGoal } from '@/domain/types';
@@ -65,6 +65,7 @@ export default function Goals() {
       setForm(null);
     } catch (e) {
       if (e instanceof ValidationError) setErrors(e.fields);
+      if (form.id && isCloudConflict(e)) setForm(null); // V4.3 : repartir de la version rechargée
       toast.error(errorMessage(e));
     }
   }

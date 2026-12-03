@@ -1877,6 +1877,7 @@ const vi: Messages = {
   'cloud.loadError.denied': "Quyền truy cập vào dữ liệu của bạn đã bị từ chối. Hãy thử lại; nếu sự cố vẫn tiếp diễn, hãy đăng xuất rồi đăng nhập lại.",
   'cloud.loadError.failed': "Không thể tải đầy đủ dữ liệu của bạn: không có dữ liệu thiếu nào được lưu. Hãy thử lại; nếu sự cố vẫn tiếp diễn, hãy đăng xuất.",
   'cloud.write.conflict': "Dữ liệu này đã bị thay đổi trong lúc đó (thiết bị hoặc thẻ khác): không có gì được lưu. Hãy tải lại trang rồi thử lại.",
+  'cloud.write.conflictReloaded': "Dữ liệu này đã bị thay đổi trong lúc đó (thiết bị hoặc thẻ khác): không có gì được lưu. Dữ liệu mới nhất vừa được tải lại: hãy mở lại mục này để bắt đầu từ phiên bản mới nhất, rồi thử lại nếu cần.",
   'cloud.write.unconfirmed': "Máy chủ không thể xác nhận việc lưu. Hãy kiểm tra kết nối rồi thử lại: việc lưu sẽ được kiểm tra trước mọi thay đổi mới.",
   'cloud.write.unavailable': "Dịch vụ tạm thời không khả dụng: không có gì được lưu. Hãy thử lại sau giây lát.",
   'cloud.write.denied': "Phiên của bạn không cho phép lưu thao tác này: không có gì bị thay đổi. Hãy đăng xuất rồi đăng nhập lại.",
