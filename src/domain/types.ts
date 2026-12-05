@@ -399,6 +399,12 @@ export interface DataSnapshot {
   valuations: AssetValuation[];
   rates: ExchangeRate[];
   notificationStates: NotificationState[];
+  /**
+   * Mode Cloud uniquement (T5) : version serveur confirmée de chaque ligne de l'instantané, lue dans
+   * le MÊME instantané que les lignes (clé : `versionMapKey`). Un formulaire d'édition en retient la
+   * version de l'élément à son ouverture (`src/data/baseVersions.ts`). Absent en mode local.
+   */
+  versions?: ReadonlyMap<string, number>;
 }
 
 export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = lazyLabels('accountType', ['bank', 'cash', 'savings', 'investment', 'ewallet', 'other']);

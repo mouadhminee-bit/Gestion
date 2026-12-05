@@ -14,6 +14,9 @@
  * jamais une écriture en cours (surcouche en mémoire de `CloudStorage`), refusée, ou dont
  * l'issue est inconnue. Les écritures passent toutes par `CloudRepository`.
  *
+ * Chaque instantané porte aussi la version serveur de ses lignes (`versions`, T5), lue dans la même
+ * transaction que les lignes.
+ *
  * Lecture seule par construction : l'objet exposé n'a qu'une méthode, `snapshot()` ; le
  * dépôt sous-jacent n'est pas accessible.
  */
@@ -21,6 +24,7 @@ import type { DataSnapshot, ID } from '@/domain/types';
 import { RepositoryCore } from '../RepositoryCore';
 import { DexieStorage } from '../local/DexieStorage';
 import { CloudCacheDB, assertCloudCacheName } from './CloudCacheDB';
+import { versionMapKey } from '../baseVersions';
 
 /** Source d'instantané (sous-ensemble en lecture de `NexoraRepository`). */
 export interface SnapshotSource {
@@ -35,5 +39,16 @@ export function createCloudSnapshotReader(cache: CloudCacheDB, userId: ID): Snap
   assertCloudCacheName(cache.name, userId); // jamais la base locale « nexora », jamais un autre utilisateur
   if (!(cache instanceof CloudCacheDB)) throw new Error('Mode cloud : le lecteur exige le cache CloudCacheDB de l’utilisateur.');
   const core = new CacheReader(new DexieStorage(cache), userId);
-  return Object.freeze({ snapshot: () => core.snapshot() });
+  // T5 : lignes ET versions serveur lues dans UNE transaction de lecture. Le cache n'écrit lignes
+  // et versions qu'ensemble (confirmation d'un lot, synchronisation) : chaque ligne affichée est
+  // accompagnée de SA version, celle qu'un formulaire d'édition retiendra à son ouverture.
+  const snapshot = () =>
+    cache.transaction('r', cache.tables, async (): Promise<DataSnapshot | null> => {
+      const s = await core.snapshot();
+      if (!s) return null;
+      const versions = new Map<string, number>();
+      for (const r of await cache.serverVersions.toArray()) if (!r.deleted) versions.set(versionMapKey(r.table, r.key), r.version);
+      return { ...s, versions };
+    });
+  return Object.freeze({ snapshot });
 }

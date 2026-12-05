@@ -664,6 +664,7 @@ Points consignés en V4.3 :
 | P61 | Traductions de la clé `cloud.write.conflictReloaded` (23 langues) non relues par des locuteurs natifs (comme P41, P48) | ouvert | V6 |
 | P62 | **Recette de V4.3 sur NEXORA-DEV non réalisée** : conflits qualifiés seulement en local (tests applicatifs, navigateur réel contre la pile Supabase locale). Une recette sur DEV exigerait des écritures sur un compte de test, deux navigateurs : autorisation distincte | **levé (03/12/2026)** : recette réalisée sur DEV, 22 / 22 (voir « Recette fonctionnelle de V4.3 sur NEXORA-DEV ») | V4.3 (recette sur DEV) |
 | P63 | **Formulaire d'opération resté ouvert pendant la suppression de l'opération ailleurs** (relevé pendant la correction de la revue de V4.3) : le formulaire retrouve l'opération modifiée dans les données **en direct** (`TransactionForm.tsx`, `editing`) ; si la synchronisation la supprime (sans conflit) pendant que le formulaire reste ouvert, l'enregistrement pourrait **créer une nouvelle opération** au lieu d'échouer. **Déduction issue de la lecture du code, non testée** ; risque préexistant (depuis la synchronisation incrémentale de V4.2), **hors périmètre de V4.3**, non corrigé ; à confirmer par un test avant toute décision. **Qualifié le 05/12/2026 : non reproduit** (voir « Qualification de P63 »). Dès que l'opération disparaît des données, le formulaire est remplacé par le dialogue « Opération introuvable », qui n'a aucun bouton d'enregistrement (`TransactionForm.tsx:250`). Un clic forcé sur le formulaire encore affiché, après l'application de la suppression, échoue avec « Élément introuvable » : aucune écriture, aucune création | **qualifié : non reproduit** (durcissement facultatif à décider) | décision séparée |
+| T5 | **Écrasement silencieux après synchronisation** (constat voisin de P63, relevé pendant sa qualification le 05/12/2026 ; **distinct de P63**) : un formulaire d'édition ouvert pendant que la synchronisation V4.2 actualise l'élément réécrivait sa copie complète, prise à l'ouverture, à partir de la version actualisée du cache : écriture acceptée (HTTP 200), changement fait ailleurs perdu sans avertissement | **corrigé, qualifié en local, en attente de validation** (05/12/2026) : le formulaire retient la version serveur lue à son ouverture et le **serveur** (`apply_changeset`, inchangé) refuse le lot entier si l'élément a changé ; traitement V4.3 ensuite (voir « Correction de T5 ») | correction T5 |
 
 État global à la date de la partie locale : **V4.3** : développée et qualifiée en local (01/12/2026),
 recette sur DEV non réalisée (P62) ; **V4.4** : non commencée (situation actualisée ci-dessous).
@@ -867,3 +868,164 @@ Scripts et preuves sont conservés hors dépôt, dans `/workspaces/nexora-n2/p63
 Réserves toujours ouvertes : P61 (traductions), P63 (non reproduit ; durcissement facultatif à
 décider), écrasement silencieux après synchronisation (constat voisin de P63, à inscrire), P56,
 P53, P8 (propriété assumée), P40 (atténué), P58, P38, P41, P45, P46, P48, P49.
+
+### Correction de T5 — écrasement silencieux après synchronisation (05/12/2026)
+
+Correction distincte de P63 : P63 (opération **supprimée** ailleurs pendant son édition) reste
+« qualifié : non reproduit », sans modification. T5 concerne un élément **modifié** ailleurs
+pendant qu'un formulaire d'édition est ouvert. Développement et qualification **en local
+uniquement** : aucune opération sur DEV ni sur PROD, aucune migration, aucune modification du
+schéma, de la RLS ou d'Auth. Rien n'est commité.
+
+**Diagnostic.**
+- Un formulaire d'édition travaille sur une copie complète de l'élément, prise à son ouverture.
+- Pendant qu'il reste ouvert, la synchronisation V4.2 peut actualiser la ligne et sa version dans
+  le cache (`serverVersions`).
+- À l'enregistrement, `CloudStorage` envoyait comme version attendue la version **du cache**, donc
+  déjà actualisée : le serveur acceptait, et la copie réécrivait les champs changés ailleurs.
+- Le contrôle de conflit de V4.3 ne se déclenchait pas : il ne protège que l'écart entre le cache
+  et le serveur, pas l'écart entre la copie du formulaire et le cache.
+
+**Contrat serveur : aucune modification nécessaire (fait vérifié dans les fonctions et par les
+essais).** `apply_changeset` vérifie déjà toutes les opérations d'un lot avant toute écriture
+(version attendue = version courante, ligne non supprimée pour une suppression). Au moindre
+écart, il refuse le lot entier (409 `version_conflict`). Il suffisait que le client envoie la
+**bonne** version attendue : celle de l'ouverture du formulaire.
+
+**Correction (client).**
+- `src/domain/types.ts` : `DataSnapshot.versions`, version serveur de chaque ligne (mode Cloud
+  seulement).
+- `src/data/cloud/CloudSnapshotReader.ts` : versions lues dans la **même transaction** Dexie que
+  les lignes affichées (copie et version cohérentes).
+- `src/data/baseVersions.ts` (nouveau) : `baseVersionsOf` (versions de la copie, à l'ouverture)
+  et `withBaseVersions` (vue du dépôt qui part de ces versions). En mode local, aucune version :
+  le dépôt est rendu inchangé, et le module ne charge aucun module Cloud
+  (`app/localBundle.test.ts`).
+- `src/data/cloud/CloudStorage.ts` : `runOperation(fn, bases)` fixe les versions de référence
+  avant toute lecture de l'opération ; une version de référence invalide (table inconnue ou
+  locale, version non entière ou < 1, clé invalide) fait refuser l'opération sans aucun envoi.
+- `src/data/cloud/CloudRepository.ts` : la vue passe par la même file d'opérations.
+- `src/data/cloud/cloudWorkspace.ts` : la vue reste soumise à la garde V3.5
+  (`guardUnsupported`) et au traitement des conflits V4.3 (`reloadOnConflict`).
+- Aucune fusion, aucune nouvelle tentative automatique : après le refus, V4.3 recharge,
+  informe, ferme le formulaire ; l'utilisateur rouvre l'élément.
+
+**Périmètre, formulaire par formulaire.**
+
+| Formulaire | Écriture protégée | Remarque |
+|---|---|---|
+| Comptes (`Accounts.tsx`) | modification (`updateAccount`) et suppression depuis le formulaire (`deleteAccount`) | copie complète |
+| Opérations et virements (`TransactionForm.tsx`) | modification (`updateTransaction`) et suppression (`deleteTransactions`) | **toutes** les lignes du groupe (2 pour un virement) : un seul lot, refusé en entier |
+| Dettes (`Debts.tsx`) | modification (`updateDebt`) | charge utile complète |
+| Objectifs (`Goals.tsx`) | modification (`saveGoal` avec identifiant) | copie complète, dont `savedAmount` |
+| Récurrences (`Recurring.tsx`) | modification (`saveRecurringRule` avec identifiant) | copie complète |
+| Actifs (`NetWorth.tsx`) | modification (`saveAsset` avec identifiant) | copie partielle (nom, type, devise, compte lié, notes) |
+| Catégories (`Settings.tsx`) | modification (`updateCategory`) | correctif de 4 champs (nom, icône, couleur, nature) |
+| Budgets (`Budgets.tsx`) | modification du budget existant du mois affiché (`setBudget`) | les mois suivants, quand l'utilisateur choisit de propager, partent de la version du cache (non protégés) |
+
+Non modifiés, avec justification (**déduction issue de la lecture du code**) :
+- formulaires de **création** : aucune copie d'un élément existant ; le serveur refuse déjà une
+  création sur une ligne existante ;
+- réglages champ par champ (profil, préférences), archivage et réactivation, réordonnancement des
+  catégories, suppressions lancées depuis une liste après confirmation (dettes, objectifs,
+  récurrences, catégories, actifs), versements, paiements et valorisations : chaque écriture part
+  des données affichées **au moment du clic**, sans copie conservée.
+
+**Tests (tous exécutés).**
+- `src/data/cloud/baseVersions.test.ts` (nouveau, 10 tests). Espace de travail Cloud réel,
+  serveur simulé au même contrat que `apply_changeset` et `pull_changes`. Couverture :
+  - comptes : refus 409 (attendue v1, constatée v2), données de A intactes sur le serveur,
+    rechargement et message V4.3 ; réouverture puis enregistrement → v3, avec le nom de B et la
+    couleur de A ;
+  - témoin sans version de référence : accepté, couleur de A écrasée (preuve du défaut) ;
+  - absence de faux conflit ;
+  - versions du lecteur égales à `serverVersions` ;
+  - virement : A ne modifie **que** la ligne d'arrivée → lot entier refusé, ligne de départ non
+    écrite ; réouverture → les 2 lignes ensemble ; témoin avec la seule ligne de départ
+    protégée : la note de A est perdue ;
+  - suppression refusée ;
+  - version de référence invalide : 0 lot envoyé ;
+  - garde V3.5 maintenue sur la vue ;
+  - mode local inchangé ;
+  - forme canonique des clés identique à celle du transport.
+- `src/features/auth/CloudWorkspace.test.ts`, nouveau bloc « T5 » : 9 tests d'interface, vrai
+  SDK, serveur simulé. Pour chacun des 8 formulaires, plus le virement :
+  1. formulaire ouvert, A modifie un **autre** champ ;
+  2. la synchronisation actualise le cache de B **pendant** que le formulaire est ouvert
+     (vérifié) ;
+  3. B enregistre → 1 lot envoyé et refusé par le serveur, données de A conservées (version et
+     champ de B inchangés), message « données rechargées », formulaire fermé ;
+  4. réouverture et nouvel enregistrement → accepté, avec le changement de B **et** celui de A.
+
+**Contrôles négatifs** (chaque protection retirée, tests relancés, fichier restauré à
+l'identique, empreinte vérifiée) :
+
+| Protection retirée | Effet |
+|---|---|
+| versions de référence non appliquées dans `runOperation` | 3 tests du dépôt + 9 / 9 tests d'interface échouent |
+| versions absentes de l'instantané (lecteur) | 4 + 9 / 9 échouent |
+| vue hors traitement V4.3 (`reloadOnConflict`) | 1 + 9 / 9 échouent |
+| vue hors garde V3.5 | 1 test échoue |
+| capture retirée (comptes) ; `withBaseVersions` retiré, formulaire par formulaire (comptes, opérations, dettes, objectifs, récurrences, actifs, catégories, budgets) | le ou les tests du formulaire concerné échouent (opérations : 2, opération et virement) |
+
+**Non-régression.** `npm run check` : typage, 1 923 / 1 923 tests (1 904 avant T5, plus 19), et
+construction. Un premier passage a révélé un import d'un module Cloud dans
+`baseVersions.ts`, qui violait la règle V3.5 « le mode local ne charge aucun module Cloud ». Il
+a été corrigé avant le passage final.
+
+**Qualification en navigateur réel (pile Supabase locale).**
+- Vrai Postgres, vraies fonctions.
+- Client construit hors dépôt depuis l'arbre de travail (HEAD `13ca296` plus les modifications
+  T5).
+- Comptes fictifs locaux ; deux contextes Chromium.
+- Synchronisation déclenchée par l'évènement réel `online`.
+- Vérité serveur lue en SQL `READ ONLY`.
+
+| Cas | Résultat |
+|---|---|
+| T5-op : opération, libellé changé sur A et synchronisé, montant changé sur B | **409** (attendue 1) ; serveur v2 : libellé de A, montant inchangé ; message, formulaire fermé ; rouvert avec le libellé de A → 200 (attendue 2), v3 : libellé de A **et** montant de B |
+| T5-vir : virement modifié sur A et synchronisé pendant l'édition sur B | **409**, lot de 2 opérations (attendue 1 / 1) ; les 2 lignes restent en v2 avec le libellé de A, montant inchangé : rien d'appliqué partiellement |
+| T5-cpt : compte, description changée sur A et synchronisée, nom changé sur B | **409** ; serveur : description de A, nom inchangé ; rouvert avec la description de A → 200, nom de B **et** description de A |
+| Non-régression P63 (T1 à T4, T6) et V4.3 (T2 : conflit sans synchronisation préalable) | identique à la qualification de P63 ; **0 création** envoyée par B |
+
+- Essais 2 à 5 : 20 PASS / 20 chacun.
+- Essai 1 : 19 PASS, **1 FAIL**, sur T2, contrôle d'**affichage** seulement. Le refus 409, le
+  rechargement, la fermeture du formulaire, le retrait du cache et l'état du serveur étaient tous
+  conformes. Mais l'opération supprimée figurait encore dans le texte de la page **à l'instant
+  exact** où elle quittait le cache : le contrôle était immédiat, sans attente.
+  - Le script mesure désormais aussi le délai de retrait de l'affichage. Essais 2 à 5 : opération
+    déjà retirée de l'affichage à ce moment-là, aucun emplacement restant.
+  - **Non reproduit, cause non vérifiée.** Hypothèse non vérifiée : un rendu en retard ; la
+    lecture supplémentaire de `serverVersions` par instantané peut y contribuer.
+
+Pile locale détruite après les essais (0 conteneur, 0 volume). Aucun identifiant ni aucune clé
+dans les résultats (analyse faite). Scripts et preuves conservés hors dépôt, dans
+`/workspaces/nexora-n2/t5/` (manifeste `SHA256SUMS` de 16 fichiers, `f505338b…`).
+
+**Limites et réserves.**
+- Qualification locale seulement : aucune recette sur DEV (elle exigerait une autorisation
+  distincte), Chromium seulement.
+- En navigateur réel : comptes, opérations et virements seulement. Les autres formulaires sont
+  couverts par les tests d'interface (jsdom, serveur simulé au même contrat), pas en navigateur.
+- Atomicité d'un virement dont **une seule** ligne a changé : prouvée avec le serveur simulé
+  (dépôt et interface). En navigateur, l'interface ne permet de modifier que les deux lignes
+  ensemble ; le refus portait sur le lot entier de 2 opérations.
+- Coût : chaque instantané lit désormais toute la table `serverVersions` (une entrée par ligne
+  synchronisée). Effet sur de gros volumes **non mesuré**.
+- Ligne sans version connue à l'ouverture (écriture locale pas encore confirmée) : aucune version
+  de référence, retour au comportement V4.3 (version du cache). **Déduction, non testée.**
+- Autres points d'entrée du formulaire d'opération (tableau de bord, détail d'un compte) : même
+  composant, donc même protection. **Déduction, non testée.**
+- Comportement antérieur, hors T5 et identique en mode local : à l'enregistrement d'un virement,
+  la ligne d'arrivée est reconstruite à partir de la saisie. Un champ propre à cette ligne (sa
+  note), que le formulaire n'affiche pas, est réécrit lors d'un enregistrement **volontaire**
+  fait après réouverture.
+
+Réserves toujours ouvertes :
+- T5 : corrigé et qualifié en local, en attente de validation ;
+- P61 (traductions) ;
+- P63 (non reproduit ; durcissement facultatif à décider) ;
+- P56, P53 ;
+- P8 (propriété assumée) ;
+- P40 (atténué) ;
+- P58, P38, P41, P45, P46, P48, P49.

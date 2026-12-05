@@ -13,6 +13,7 @@ import { generateDemoData } from '@/data/demo';
 import { MAX_BACKUP_FILE_BYTES, fingerprintData, formatIssue, planRestore, undoStore, type RestorePlan } from '@/data/backup';
 import { useRestoreUndo } from '@/features/backup/RestoreUndo';
 import { ValidationError } from '@/domain/errors';
+import { baseVersionsOf, withBaseVersions, type BaseVersion } from '@/data/baseVersions';
 import { monthAfterRestore, resetUiStateAfterRestore } from '@/app/uiState';
 import { downloadText } from '@/domain/csv';
 import { CURRENCIES, currencyInfo } from '@/domain/money';
@@ -321,6 +322,8 @@ function CategoriesManager() {
   const confirm = useConfirm();
   const [kind, setKind] = useState<CategoryKind>('expense');
   const [form, setForm] = useState<CatForm | null>(null);
+  // T5 : version serveur de l'élément au moment où le formulaire d'édition en a pris la copie.
+  const [base, setBase] = useState<BaseVersion[]>([]);
   const [showArchived, setShowArchived] = useState(false);
   const tops = useMemo(() => data.categories.filter((c) => c.kind === kind && !c.parentId && (showArchived || !c.archived)).sort((a, b) => a.order - b.order), [data.categories, kind, showArchived]);
   const childrenOf = (id: string) => data.categories.filter((c) => c.parentId === id && (showArchived || !c.archived)).sort((a, b) => a.order - b.order);
@@ -328,7 +331,7 @@ function CategoriesManager() {
   async function save() {
     if (!form) return;
     try {
-      if (form.id) await repo.updateCategory(form.id, { name: form.name.trim(), icon: form.icon, color: form.color, nature: form.nature });
+      if (form.id) await withBaseVersions(repo, base).updateCategory(form.id, { name: form.name.trim(), icon: form.icon, color: form.color, nature: form.nature });
       else await repo.createCategory({ name: form.name.trim(), kind: form.kind, nature: form.nature, parentId: form.parentId, icon: form.icon, color: form.color, archived: false, order: 9999 });
       toast.success(t('cat.saved'));
       setForm(null);
@@ -374,7 +377,7 @@ function CategoriesManager() {
         <Button size="icon-sm" variant="ghost" aria-label={t('cat.up')} onClick={() => move(list, i, -1)} disabled={i === 0}><ArrowUp className="h-3.5 w-3.5" /></Button>
         <Button size="icon-sm" variant="ghost" aria-label={t('cat.down')} onClick={() => move(list, i, 1)} disabled={i === list.length - 1}><ArrowDown className="h-3.5 w-3.5" /></Button>
         {!sub && <Button size="icon-sm" variant="ghost" aria-label={t('cat.addSub')} onClick={() => setForm({ name: '', kind: c.kind, nature: c.nature, parentId: c.id, icon: c.icon, color: c.color })}><Plus className="h-3.5 w-3.5" /></Button>}
-        <Button size="icon-sm" variant="ghost" aria-label={t('common.edit')} onClick={() => setForm({ id: c.id, name: c.name, kind: c.kind, nature: c.nature, parentId: c.parentId, icon: c.icon, color: c.color })}><Pencil className="h-3.5 w-3.5" /></Button>
+        <Button size="icon-sm" variant="ghost" aria-label={t('common.edit')} onClick={() => { setForm({ id: c.id, name: c.name, kind: c.kind, nature: c.nature, parentId: c.parentId, icon: c.icon, color: c.color }); setBase(baseVersionsOf(data, 'categories', [c.id])); }}><Pencil className="h-3.5 w-3.5" /></Button>
         {c.archived ? (
           <Button size="icon-sm" variant="ghost" aria-label={t('common.reactivate')} onClick={() => repo.updateCategory(c.id, { archived: false })}><ArchiveRestore className="h-3.5 w-3.5" /></Button>
         ) : (

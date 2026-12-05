@@ -14,6 +14,7 @@ import { useTransactionForm } from '@/features/transactions/TransactionForm';
 import { TransactionRow } from '@/features/transactions/TransactionRow';
 import { accountsCSV, download } from '@/features/export';
 import { ValidationError } from '@/data/repository';
+import { baseVersionsOf, withBaseVersions, type BaseVersion } from '@/data/baseVersions';
 import { CURRENCIES, fromMajor, toMajor } from '@/domain/money';
 import type { Account, AccountType } from '@/domain/types';
 import { ACCOUNT_TYPE_LABELS } from '@/domain/types';
@@ -35,6 +36,8 @@ export default function Accounts() {
   const openForm = useTransactionForm();
   const balances = useBalances();
   const [form, setForm] = useState<Form | null>(null);
+  // T5 : version serveur du compte au moment où le formulaire d'édition en a pris la copie.
+  const [base, setBase] = useState<BaseVersion[]>([]);
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const [detail, setDetail] = useState<Account | null>(null);
   const [showArchived, setShowArchived] = useState(false);
@@ -54,7 +57,7 @@ export default function Accounts() {
     if (amounts.blocked) return void toast.error(tr('money.input.fixBeforeSave'));
     if (!form) return;
     try {
-      if (form.id) await repo.updateAccount(form.id, form);
+      if (form.id) await withBaseVersions(repo, base).updateAccount(form.id, form);
       else await repo.createAccount(form);
       toast.success(form.id ? tr('acc.edited') : tr('acc.created'));
       setForm(null);
@@ -74,7 +77,7 @@ export default function Accounts() {
   async function remove(a: Account) {
     if (!(await confirm({ title: tr('acc.delete.title', { name: a.name }), message: tr('acc.delete.message'), confirmLabel: tr('common.delete') }))) return;
     try {
-      await repo.deleteAccount(a.id);
+      await withBaseVersions(repo, base).deleteAccount(a.id); // depuis le formulaire d'édition (copie de l'ouverture)
       toast.success(tr('acc.deleted'));
       setForm(null);
     } catch (e) {
@@ -101,7 +104,7 @@ export default function Accounts() {
               {a.archived && <Badge>{tr('acc.archivedBadge')}</Badge>}
             </div>
           </div>
-          <Button size="icon-sm" variant="ghost" aria-label={tr('acc.editName', { name: a.name })} onClick={() => { setErrors({}); setForm({ ...a }); }}><Pencil className="h-3.5 w-3.5" /></Button>
+          <Button size="icon-sm" variant="ghost" aria-label={tr('acc.editName', { name: a.name })} onClick={() => { setErrors({}); setForm({ ...a }); setBase(baseVersionsOf(data, 'accounts', [a.id])); }}><Pencil className="h-3.5 w-3.5" /></Button>
         </div>
         <div className={cn('mt-4 display text-2xl font-semibold num', bal < 0 && 'text-negative')}>{fmt.money(bal, a.currency)}</div>
         <div className="mt-0.5 text-xs text-muted">{tr('acc.stats', { ops: tr('acc.ops', { count: txCount.get(a.id) ?? 0 }), amount: fmt.money(a.initialBalance, a.currency), date: fmt.date(a.initialBalanceDate) })}</div>

@@ -9,6 +9,7 @@ import { Field, Input, MoneyInput, Segmented, Select, Switch, Textarea, useAmoun
 import { InfoTip } from '@/components/ui/Tooltip';
 import { errorMessage, isCloudConflict, useToast } from '@/components/ui/Toast';
 import { ValidationError } from '@/data/repository';
+import { baseVersionsOf, withBaseVersions, type BaseVersion } from '@/data/baseVersions';
 import type { CustomUnit, Frequency, RecurringRule } from '@/domain/types';
 import { FREQUENCY_LABELS } from '@/domain/types';
 import type { OccurrenceView } from '@/domain/calc/recurring';
@@ -28,6 +29,8 @@ export default function Recurring() {
   const amounts = useAmountGuard();
   const confirm = useConfirm();
   const [form, setForm] = useState<Form | null>(null);
+  // T5 : version serveur de l'élément au moment où le formulaire d'édition en a pris la copie.
+  const [base, setBase] = useState<BaseVersion[]>([]);
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const [pay, setPay] = useState<{ o: OccurrenceView; date: string; amount: number | null; accountId: string } | null>(null);
   const [view, setView] = useState<'upcoming' | 'past'>('upcoming');
@@ -48,7 +51,7 @@ export default function Recurring() {
     if (amounts.blocked) return void toast.error(t('money.input.fixBeforeSave'));
     if (!form) return;
     try {
-      await repo.saveRecurringRule({ ...form, endDate: form.endDate || undefined });
+      await withBaseVersions(repo, form.id ? base : null).saveRecurringRule({ ...form, endDate: form.endDate || undefined });
       toast.success(t('rec.saved'));
       setForm(null);
     } catch (e) {
@@ -179,7 +182,7 @@ export default function Recurring() {
                       </div>
                     </div>
                     <div className={cn('num text-sm font-semibold', r.kind === 'income' && 'text-positive')}>{fmt.money(r.amount, r.currency)}</div>
-                    <Button size="icon-sm" variant="ghost" aria-label={t('rec.editName', { label: r.label })} onClick={() => { setErrors({}); setForm({ ...r }); }}><Pencil className="h-3.5 w-3.5" /></Button>
+                    <Button size="icon-sm" variant="ghost" aria-label={t('rec.editName', { label: r.label })} onClick={() => { setErrors({}); setForm({ ...r }); setBase(baseVersionsOf(data, 'recurringRules', [r.id])); }}><Pencil className="h-3.5 w-3.5" /></Button>
                   </li>
                 );
               })}

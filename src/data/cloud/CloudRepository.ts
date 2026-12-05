@@ -16,6 +16,7 @@
  */
 import { RepositoryCore } from '../RepositoryCore';
 import { REPOSITORY_METHODS } from '../contracts';
+import { WITH_BASE_VERSIONS, type BaseVersion } from '../baseVersions';
 import type { ID } from '@/domain/types';
 import type { NexoraDB } from '../db';
 import { CloudCacheDB } from './CloudCacheDB';
@@ -44,15 +45,19 @@ const READ_ONLY = new Set<string>(['snapshot', 'getSettings', 'getTransactionGro
  * transaction de `CloudStorage` est unique). Les appels internes (`this.x()` depuis une
  * méthode) passent par l'instance réelle et ne sont donc pas mis en file.
  */
-function serialized<T extends object>(target: T, storage: CloudStorage, queue: OperationQueue): T {
+function serialized<T extends object>(target: T, storage: CloudStorage, queue: OperationQueue, bases: readonly BaseVersion[] = []): T {
   return new Proxy(target, {
     get(obj, prop) {
+      // T5 : vue du MÊME dépôt (même instance, même file) dont les opérations partent des versions
+      // de référence d'un formulaire d'édition (voir `withBaseVersions`). Aucune méthode métier ajoutée.
+      if (prop === WITH_BASE_VERSIONS) return (b: readonly BaseVersion[]) => serialized(target, storage, queue, b);
       const value = Reflect.get(obj, prop, obj);
       if (typeof value !== 'function' || typeof prop !== 'string' || !METHODS.has(prop)) return value;
       return (...args: unknown[]) => {
         const call = () => (value as (...a: unknown[]) => Promise<unknown>).apply(obj, args);
-        // Opération susceptible d'écrire : versions observées dès la première lecture (protocole v1).
-        return queue.run(() => (READ_ONLY.has(prop) ? call() : storage.runOperation(call)));
+        // Opération susceptible d'écrire : versions observées dès la première lecture (protocole v1),
+        // versions de référence du formulaire en priorité (T5).
+        return queue.run(() => (READ_ONLY.has(prop) ? call() : storage.runOperation(call, bases)));
       };
     },
   });

@@ -24,7 +24,9 @@ import { cloudCacheName } from '@/data/cloud/CloudCacheDB';
 import { CloudFeatureUnavailableError, createCloudWorkspacePort, type CloudWorkspace, type CloudWorkspacePort } from '@/data/cloud/cloudWorkspace';
 import { HttpTransport } from '@/data/cloud/HttpTransport';
 import { HttpReadSource } from '@/data/cloud/HttpReadSource';
-import type { CloudTransport } from '@/data/cloud/transport';
+import { keyString, type CloudTransport } from '@/data/cloud/transport';
+import { versionMapKey } from '@/data/baseVersions';
+import type { TableName } from '@/data/tables';
 import { generateDemoData } from '@/data/demo';
 import { LAST_ACCOUNT_KEY, MONTH_KEY } from '@/app/uiState';
 import fr from '@/i18n/locales/fr';
@@ -483,5 +485,184 @@ describe('V4.3 — conflit dans l’application réelle (vrai SDK, serveur simul
     await until(() => server.entry(uid, 'accounts', target.id)?.version === 3, 'modification enregistrée');
     // Aucun écrasement : le nom de B ET la couleur choisie ailleurs.
     expect(server.entry(uid, 'accounts', target.id)!.row).toMatchObject({ name: 'Saisie locale', color: otherColor });
+  });
+});
+
+describe('T5 — formulaire ouvert pendant une synchronisation : le serveur refuse l’écrasement silencieux (vrai SDK, serveur simulé)', () => {
+  type Row = Record<string, unknown>;
+  const online = () => act(async () => void window.dispatchEvent(new Event('online')));
+  const bodyText = () => document.body.textContent ?? '';
+  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+  const saveButton = () => [...(dialog()?.querySelectorAll('button') ?? [])].find((x) => x.textContent?.trim() === fr['common.save']) ?? null;
+  const byPlaceholder = (p: string) => () => dialog()?.querySelector<HTMLInputElement>(`input[placeholder="${p}"]`) ?? null;
+  const firstInput = () => dialog()?.querySelector<HTMLInputElement>('input') ?? null;
+  /** Bouton `label` (aria-label ou texte exact) de la ligne qui affiche `name` (plus petit conteneur ne contenant que ce bouton). */
+  const rowButton = (label: string, name: string) => () => {
+    const cands = [...document.querySelectorAll<HTMLButtonElement>('button')].filter((x) => x.getAttribute('aria-label') === label || x.textContent?.trim() === label);
+    for (const btn of cands) {
+      let box: HTMLElement = btn;
+      while (box.parentElement && cands.filter((c) => box.parentElement!.contains(c)).length === 1) box = box.parentElement;
+      if (box.textContent?.includes(name)) return btn;
+    }
+    return null;
+  };
+  const textButton = (text: string) => () => [...document.querySelectorAll<HTMLButtonElement>('button')].find((x) => x.textContent?.includes(text)) ?? null;
+  async function typeInto(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
+    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')!.set!;
+    await act(async () => {
+      setter.call(el, value);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  /** Utilisateur configuré, données de démonstration + une opération et un virement identifiables. */
+  async function configured() {
+    const b = simBrowser();
+    browsers.push(b);
+    const uid = randomUUID();
+    const d = generateDemoData(uid, TODAY);
+    const [a0, a1] = d.accounts;
+    const exp = d.transactions.find((t) => t.type === 'expense' && !t.transferId && !t.recurringRuleId && !t.debtId)!;
+    const tx = { ...exp, id: randomUUID(), label: 'Opération T5', date: TODAY, notes: undefined };
+    const transferId = randomUUID();
+    const leg = { userId: uid, type: 'transfer', amount: 5000, currency: a0.currency, categoryId: null, subcategoryId: null, transferId, label: 'Virement T5', date: TODAY, tags: [], status: 'cleared', createdAt: tx.createdAt, updatedAt: tx.updatedAt };
+    const out = { ...leg, id: randomUUID(), direction: 'out', accountId: a0.id, counterpartAccountId: a1.id };
+    const inc = { ...leg, id: randomUUID(), direction: 'in', accountId: a1.id, counterpartAccountId: a0.id };
+    await seed(b.sim.server, uid, {
+      settings: [{ ...d.settings, onboarded: true, displayName: 'Nadia' }],
+      accounts: d.accounts, categories: d.categories, transactions: [...d.transactions, tx, out, inc], budgets: d.budgets, goals: d.goals, goalContributions: d.goalContributions,
+      recurringRules: d.recurringRules, occurrences: d.occurrences, debts: d.debts, debtPayments: d.debtPayments, assets: d.assets, valuations: d.valuations, rates: d.rates,
+    } as never);
+    b.seedSession(uid);
+    return { b, uid, d, tx, out, inc };
+  }
+
+  interface Case {
+    path: string;
+    table: TableName;
+    id: string;
+    /** Bouton qui ouvre le formulaire d'édition de l'élément. */
+    open: () => HTMLButtonElement | null;
+    /** Champ modifié par B dans le formulaire, colonne correspondante et valeur saisie. */
+    field: () => HTMLInputElement | HTMLTextAreaElement | null;
+    column: string;
+    value: string;
+    /** Modification de A (AUTRE champ), directement sur le serveur. */
+    other: (row: Row) => Row;
+    /** Ligne réellement modifiée par A (défaut : `id`) — virement : la ligne d'arrivée. */
+    otherId?: string;
+    /** Contenu attendu de la colonne de B après la réouverture et le nouvel enregistrement. */
+    mine?: unknown;
+  }
+
+  /**
+   * Scénario T5 : B ouvre le formulaire (copie + version v), A modifie un AUTRE champ (v+1), la
+   * synchronisation V4.2 actualise le cache de B PENDANT que le formulaire est ouvert, puis B
+   * enregistre. Attendu : refus serveur, données de A conservées, message V4.3, formulaire fermé ;
+   * puis réouverture et nouvel enregistrement volontaire qui conserve la modification de A.
+   */
+  async function scenario(env: Awaited<ReturnType<typeof configured>>, c: Case, options: { reopen?: boolean } = { reopen: true }) {
+    const { b, uid } = env;
+    const server = b.sim.server;
+    const tab = await openApp(b, { sync: true });
+    await until(() => inApp(tab), 'application');
+    await tab.go(c.path);
+    await until(() => !!c.open(), `bouton d'édition (${c.table})`);
+    await act(async () => c.open()!.click());
+    await until(() => !!c.field(), 'formulaire ouvert');
+    const before = server.entry(uid, c.table, c.id)!;
+    const otherId = c.otherId ?? c.id;
+    const otherBefore = server.entry(uid, c.table, otherId)!;
+    const patch = c.other(otherBefore.row as Row);
+    await commitAs(server, uid, [put(c.table, { ...(otherBefore.row as Row), ...patch }, otherBefore.version)]);
+    // Synchronisation V4.2 pendant que le formulaire est ouvert : le cache de B passe à v+1.
+    await online();
+    await until(async () => (await tab.space().reader.snapshot())!.versions!.get(versionMapKey(c.table, keyString(otherId))) === otherBefore.version + 1, 'cache actualisé par la synchronisation');
+    expect(c.field(), 'formulaire toujours ouvert après la synchronisation').toBeTruthy();
+    const applies = applied(b).length;
+    await typeInto(c.field()!, c.value);
+    await act(async () => saveButton()!.click());
+    await until(() => bodyText().includes(fr['cloud.write.conflictReloaded']), 'message de conflit (données rechargées)');
+    expect(applied(b).length).toBe(applies + 1); // le refus vient bien du SERVEUR (un lot envoyé, refusé)
+    // Serveur : rien de B, la modification de A intacte (versions inchangées).
+    expect(server.entry(uid, c.table, otherId)).toMatchObject({ version: otherBefore.version + 1, row: patch });
+    expect(server.entry(uid, c.table, c.id)!.version).toBe(otherId === c.id ? before.version + 1 : before.version);
+    expect((server.entry(uid, c.table, c.id)!.row as Row)[c.column]).toEqual((before.row as Row)[c.column]);
+    await until(() => !c.field(), 'formulaire fermé');
+    if (!options.reopen) return { server, before, patch };
+    // Réouverture (version à jour) puis nouvel enregistrement volontaire.
+    await until(() => !!c.open(), 'élément de nouveau affiché');
+    await act(async () => c.open()!.click());
+    await until(() => !!c.field(), 'formulaire rouvert');
+    await typeInto(c.field()!, c.value);
+    await act(async () => saveButton()!.click());
+    const target = (otherId === c.id ? before.version + 1 : before.version) + 1;
+    await until(() => server.entry(uid, c.table, c.id)?.version === target, 'enregistrement volontaire accepté');
+    const row = server.entry(uid, c.table, c.id)!.row as Row;
+    expect(row[c.column]).toEqual(c.mine ?? c.value);
+    if (otherId === c.id) expect(row).toMatchObject(patch); // aucun écrasement de A
+    return { server, before, patch };
+  }
+
+  it('comptes : refus serveur, couleur de A conservée ; rouvert puis enregistré (nom de B + couleur de A)', async () => {
+    const env = await configured();
+    const acc = env.d.accounts[0];
+    await scenario(env, {
+      path: '/accounts', table: 'accounts', id: acc.id,
+      open: () => [...document.querySelectorAll<HTMLButtonElement>('button')].find((x) => x.getAttribute('aria-label') === `Modifier ${acc.name}`) ?? null,
+      field: byPlaceholder('Ex : Compte courant'), column: 'name', value: 'Nom de B', other: (r) => ({ color: r.color === '#123456' ? '#654321' : '#123456' }),
+    });
+  });
+
+  it('opérations : refus serveur, note de A conservée ; rouvert puis enregistré (libellé de B + note de A)', async () => {
+    const env = await configured();
+    sessionStorage.setItem('nexora.tx-filters', JSON.stringify({ period: 'all', q: 'Opération T5' }));
+    await scenario(env, { path: '/transactions', table: 'transactions', id: env.tx.id, open: textButton('Opération T5'), field: byPlaceholder(fr['form.labelPlaceholder']), column: 'label', value: 'Libellé de B', other: () => ({ notes: 'note de A' }) });
+  });
+
+  it('virement : A ne modifie que la ligne d’arrivée → lot entier refusé, ligne de départ NON écrite (atomicité) ; rouvert puis enregistré, les deux lignes ensemble', async () => {
+    const env = await configured();
+    sessionStorage.setItem('nexora.tx-filters', JSON.stringify({ period: 'all', q: 'Virement T5' }));
+    const { server } = await scenario(env, { path: '/transactions', table: 'transactions', id: env.out.id, otherId: env.inc.id, open: textButton('Virement T5'), field: byPlaceholder(fr['form.labelPlaceholder']), column: 'label', value: 'Virement de B', other: () => ({ notes: 'note de A' }) });
+    expect(server.entry(env.uid, 'transactions', env.out.id)!.row).toMatchObject({ label: 'Virement de B' });
+    expect(server.entry(env.uid, 'transactions', env.inc.id)).toMatchObject({ version: 3, row: { label: 'Virement de B' } });
+  });
+
+  it('dettes : refus serveur, contrepartie de A conservée ; rouvert puis enregistré', async () => {
+    const env = await configured();
+    const debt = env.d.debts[0];
+    await scenario(env, { path: '/debts', table: 'debts', id: debt.id, open: rowButton(fr['common.edit'], debt.label), field: byPlaceholder(fr['debt.labelPlaceholder']), column: 'label', value: 'Dette de B', other: () => ({ counterparty: 'Contrepartie de A' }) });
+  });
+
+  it('objectifs : refus serveur, montant épargné de A conservé ; rouvert puis enregistré', async () => {
+    const env = await configured();
+    const goal = env.d.goals[0];
+    await scenario(env, { path: '/goals', table: 'goals', id: goal.id, open: rowButton(fr['common.edit'], goal.name), field: byPlaceholder(fr['goal.namePlaceholder']), column: 'name', value: 'Objectif de B', other: (r) => ({ savedAmount: (r.savedAmount as number) + 12345 }) });
+  });
+
+  it('récurrences : refus serveur, montant de A conservé ; rouvert puis enregistré', async () => {
+    const env = await configured();
+    const rule = env.d.recurringRules[0];
+    await scenario(env, { path: '/recurring', table: 'recurringRules', id: rule.id, open: () => [...document.querySelectorAll<HTMLButtonElement>('button')].find((x) => x.getAttribute('aria-label') === `Modifier ${rule.label}`) ?? null, field: byPlaceholder(fr['rec.labelPlaceholder']), column: 'label', value: 'Règle de B', other: (r) => ({ amount: (r.amount as number) + 100 }) });
+  });
+
+  it('actifs : refus serveur, note de A conservée ; rouvert puis enregistré', async () => {
+    const env = await configured();
+    const asset = env.d.assets[0];
+    await scenario(env, { path: '/net-worth', table: 'assets', id: asset.id, open: rowButton(fr['common.edit'], asset.name), field: byPlaceholder(fr['nw.namePlaceholder']), column: 'name', value: 'Actif de B', other: () => ({ notes: 'note de A' }) });
+  });
+
+  it('catégories : refus serveur, couleur de A conservée ; rouvert puis enregistré', async () => {
+    const env = await configured();
+    const cat = env.d.categories.find((c) => c.kind === 'expense' && !c.parentId && !c.archived && env.d.categories.filter((x) => x.name.includes(c.name)).length === 1)!;
+    await scenario(env, { path: '/settings', table: 'categories', id: cat.id, open: rowButton(fr['common.edit'], cat.name), field: firstInput, column: 'name', value: 'Catégorie de B', other: (r) => ({ color: r.color === '#123456' ? '#654321' : '#123456' }) });
+  });
+
+  it('budgets : refus serveur, montant de A conservé (seuils de B non écrits) ; rouvert puis enregistré', async () => {
+    const env = await configured();
+    sessionStorage.setItem(MONTH_KEY, TODAY.slice(0, 7));
+    const budget = env.d.budgets.find((x) => x.month === TODAY.slice(0, 7) && x.categoryId)!;
+    const cat = env.d.categories.find((c) => c.id === budget.categoryId)!;
+    await scenario(env, { path: '/budgets', table: 'budgets', id: budget.id, open: rowButton(fr['common.edit'], cat.name), field: byPlaceholder('50, 75, 90, 100'), column: 'alertThresholds', value: '50, 80', mine: [50, 80], other: (r) => ({ amount: (r.amount as number) + 100 }) });
   });
 });

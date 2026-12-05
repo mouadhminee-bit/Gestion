@@ -8,6 +8,7 @@ import { Dialog, useConfirm } from '@/components/ui/Dialog';
 import { Field, Input, MoneyInput, Select, useAmountGuard } from '@/components/ui/Field';
 import { InfoTip } from '@/components/ui/Tooltip';
 import { errorMessage, isCloudConflict, useToast } from '@/components/ui/Toast';
+import { baseVersionsOf, withBaseVersions, type BaseVersion } from '@/data/baseVersions';
 import { useMonthData } from '@/features/hooks';
 import { budgetsCSV, download } from '@/features/export';
 import type { BudgetLine } from '@/domain/calc/budgets';
@@ -42,6 +43,8 @@ export default function Budgets() {
   const confirm = useConfirm();
   const md = useMonthData(month);
   const [edit, setEdit] = useState<EditState | null>(null);
+  // T5 : version serveur de l'élément au moment où le formulaire d'édition en a pris la copie.
+  const [base, setBase] = useState<BaseVersion[]>([]);
   const timing = monthTiming(month, today);
   const { overview } = md;
 
@@ -69,7 +72,7 @@ export default function Budgets() {
     if (!edit || edit.amount == null) return;
     const thresholds = edit.thresholds.split(/[,; ]+/).map(Number).filter((n) => n > 0 && n <= 200);
     try {
-      await repo.setBudget(month, edit.categoryId, edit.amount, settings.baseCurrency, { applyToFollowingMonths: edit.follow, alertThresholds: thresholds.length ? thresholds : undefined });
+      await withBaseVersions(repo, edit.existing ? base : null).setBudget(month, edit.categoryId, edit.amount, settings.baseCurrency, { applyToFollowingMonths: edit.follow, alertThresholds: thresholds.length ? thresholds : undefined });
       toast.success(edit.follow ? t('budget.savedFollowing', { month: fmt.month(month), count: edit.follow }) : t('budget.saved'));
       setEdit(null);
     } catch (e) {
@@ -91,7 +94,10 @@ export default function Budgets() {
     toast.success(t('budget.deleted'));
   }
 
-  const openEdit = (categoryId: ID | null, existing?: Budget) => setEdit({ categoryId, amount: existing?.amount ?? null, follow: 0, thresholds: (existing?.alertThresholds ?? []).join(', '), existing });
+  const openEdit = (categoryId: ID | null, existing?: Budget) => {
+    setEdit({ categoryId, amount: existing?.amount ?? null, follow: 0, thresholds: (existing?.alertThresholds ?? []).join(', '), existing });
+    setBase(existing ? baseVersionsOf(data, 'budgets', [existing.id]) : []);
+  };
   const global = overview.global;
   // Jauge : consommation des catégories budgétées (hors budget exclu) ; à défaut, budget global seul.
   const ring = overview.categories ? { value: overview.categories.consumption, label: t('budget.ringCategories') } : { value: global?.consumption ?? null, label: t('budget.ringGlobal') };

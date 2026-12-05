@@ -9,6 +9,7 @@ import { Field, Input, MoneyInput, Segmented, Select, Switch, Textarea, useAmoun
 import { InfoTip } from '@/components/ui/Tooltip';
 import { errorMessage, isCloudConflict, useToast } from '@/components/ui/Toast';
 import { ValidationError } from '@/data/repository';
+import { baseVersionsOf, withBaseVersions, type BaseVersion } from '@/data/baseVersions';
 import { CURRENCIES } from '@/domain/money';
 import type { Debt, DebtType } from '@/domain/types';
 import { DEBT_TYPE_DIRECTION, DEBT_TYPE_LABELS } from '@/domain/types';
@@ -25,6 +26,8 @@ export default function Debts() {
   const amounts = useAmountGuard();
   const confirm = useConfirm();
   const [form, setForm] = useState<Form | null>(null);
+  // T5 : version serveur de l'élément au moment où le formulaire d'édition en a pris la copie.
+  const [base, setBase] = useState<BaseVersion[]>([]);
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const [payment, setPayment] = useState<{ debt: Debt; principal: number | null; interest: number | null; date: string; accountId: string; note: string } | null>(null);
   const [detail, setDetail] = useState<Debt | null>(null);
@@ -53,7 +56,7 @@ export default function Debts() {
     try {
       const { createOrigin, originAccountId, id, ...rest } = form;
       const payload = { ...rest, direction: DEBT_TYPE_DIRECTION[form.type], dueDate: form.dueDate || undefined };
-      if (id) await repo.updateDebt(id, payload);
+      if (id) await withBaseVersions(repo, base).updateDebt(id, payload);
       else await repo.createDebt(payload, createOrigin && originAccountId ? { accountId: originAccountId, date: form.startDate } : undefined);
       toast.success(t('debt.saved'));
       setForm(null);
@@ -119,7 +122,7 @@ export default function Debts() {
                     </div>
                     {d.counterparty && <div className="mt-1.5 text-xs text-muted">{t('debt.counterpartyValue', { name: d.counterparty })}</div>}
                   </div>
-                  <Button size="icon-sm" variant="ghost" aria-label={t('common.edit')} onClick={() => { setErrors({}); setForm({ ...d, createOrigin: false }); }}><Pencil className="h-3.5 w-3.5" /></Button>
+                  <Button size="icon-sm" variant="ghost" aria-label={t('common.edit')} onClick={() => { setErrors({}); setForm({ ...d, createOrigin: false }); setBase(baseVersionsOf(data, 'debts', [d.id])); }}><Pencil className="h-3.5 w-3.5" /></Button>
                 </div>
                 <div className="mt-4 flex items-end justify-between">
                   <div>

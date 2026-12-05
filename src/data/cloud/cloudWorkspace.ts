@@ -23,6 +23,7 @@
  */
 import type { DexieOptions } from 'dexie';
 import { REPOSITORY_METHODS, type NexoraRepository } from '../contracts';
+import { WITH_BASE_VERSIONS, type BaseVersion } from '../baseVersions';
 import type { ID } from '@/domain/types';
 import { CloudCacheDB, cloudCacheName } from './CloudCacheDB';
 import { CloudRepository } from './CloudRepository';
@@ -54,6 +55,7 @@ const UNSUPPORTED: Readonly<Record<string, CloudFeatureUnavailableError['feature
 export function guardUnsupported(repo: NexoraRepository): NexoraRepository {
   return new Proxy(repo, {
     get(target, prop) {
+      if (prop === WITH_BASE_VERSIONS) return forwardBaseVersions(target, guardUnsupported); // T5 : même garde sur la vue
       if (typeof prop === 'string' && Object.prototype.hasOwnProperty.call(UNSUPPORTED, prop)) {
         const feature = UNSUPPORTED[prop];
         return () => Promise.reject(new CloudFeatureUnavailableError(feature));
@@ -66,6 +68,17 @@ export function guardUnsupported(repo: NexoraRepository): NexoraRepository {
 const REPOSITORY_METHOD_SET = new Set<string>(REPOSITORY_METHODS);
 
 /**
+ * T5 : une enveloppe du dépôt s'applique AUSSI à la vue « versions de référence » du dépôt
+ * enveloppé (`withBaseVersions`) ; sans cela, la vue contournerait la garde ou le traitement des
+ * conflits de V4.3. `undefined` si le dépôt enveloppé n'offre pas cette vue (mode local).
+ */
+function forwardBaseVersions(target: NexoraRepository, wrap: (r: NexoraRepository) => NexoraRepository) {
+  const view = (target as unknown as Record<symbol, unknown>)[WITH_BASE_VERSIONS];
+  if (typeof view !== 'function') return undefined;
+  return (b: readonly BaseVersion[]) => wrap((view as (x: readonly BaseVersion[]) => NexoraRepository).call(target, b));
+}
+
+/**
  * Traitement des conflits (V4.3, R3), EXTÉRIEUR au dépôt (contrat de `CloudRepository` inchangé) :
  * toute méthode du dépôt rejetée par un `CloudConflictError` attend le rechargement des lignes en
  * conflit (`CloudSync.reloadAfterConflict`), puis rejette LA MÊME erreur, marquée `reloaded`. Le
@@ -76,6 +89,7 @@ export function reloadOnConflict(repo: NexoraRepository, sync: CloudSync | null)
   if (!sync) return repo;
   return new Proxy(repo, {
     get(target, prop) {
+      if (prop === WITH_BASE_VERSIONS) return forwardBaseVersions(target, (r) => reloadOnConflict(r, sync)); // T5 : même traitement des conflits
       const value = Reflect.get(target, prop, target);
       if (typeof value !== 'function' || typeof prop !== 'string' || !REPOSITORY_METHOD_SET.has(prop)) return value;
       return (...args: unknown[]) =>

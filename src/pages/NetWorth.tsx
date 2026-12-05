@@ -9,6 +9,7 @@ import { Dialog, useConfirm } from '@/components/ui/Dialog';
 import { Field, Input, MoneyInput, Select, Textarea, useAmountGuard } from '@/components/ui/Field';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { errorMessage, isCloudConflict, useToast } from '@/components/ui/Toast';
+import { baseVersionsOf, withBaseVersions, type BaseVersion } from '@/data/baseVersions';
 import { ChartTooltip, LegendDot, NoData, SERIES, useChart } from '@/components/charts/ChartKit';
 import { ASSET_CLASS_LABELS, computeNetWorth, latestValuation, netWorthHistory, type AssetClass } from '@/domain/calc/networth';
 import { addMonthsToKey, formatMonthShort, monthKey } from '@/domain/dates';
@@ -36,6 +37,8 @@ export default function NetWorth() {
   const amounts = useAmountGuard();
   const confirm = useConfirm();
   const [assetForm, setAssetForm] = useState<{ id?: string; name: string; type: AssetType; currency: string; linkedAccountId?: string; notes?: string; value: number | null; date: string } | null>(null);
+  // T5 : version serveur de l'élément au moment où le formulaire d'édition en a pris la copie.
+  const [base, setBase] = useState<BaseVersion[]>([]);
   const [valForm, setValForm] = useState<{ asset: Asset; value: number | null; date: string; note: string } | null>(null);
 
   const nw = useMemo(() => computeNetWorth(ctx, data, today), [ctx, data, today]);
@@ -53,7 +56,7 @@ export default function NetWorth() {
     if (!assetForm) return;
     try {
       const { value, date, id, ...rest } = assetForm;
-      await repo.saveAsset({ ...rest, id, archived: false, linkedAccountId: rest.linkedAccountId || undefined }, !id && value != null ? { date, value } : undefined);
+      await withBaseVersions(repo, id ? base : null).saveAsset({ ...rest, id, archived: false, linkedAccountId: rest.linkedAccountId || undefined }, !id && value != null ? { date, value } : undefined);
       toast.success(t('nw.assetSaved'));
       setAssetForm(null);
     } catch (e) {
@@ -206,7 +209,7 @@ export default function NetWorth() {
                   </details>
                   <div className="mt-3 flex gap-2">
                     <Button size="sm" variant="outline" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setValForm({ asset: a, value: last?.value ?? null, date: today, note: '' })}>{t('nw.newValuation')}</Button>
-                    <Button size="sm" variant="ghost" onClick={() => setAssetForm({ id: a.id, name: a.name, type: a.type, currency: a.currency, linkedAccountId: a.linkedAccountId, notes: a.notes, value: null, date: today })}>{t('common.edit')}</Button>
+                    <Button size="sm" variant="ghost" onClick={() => { setAssetForm({ id: a.id, name: a.name, type: a.type, currency: a.currency, linkedAccountId: a.linkedAccountId, notes: a.notes, value: null, date: today }); setBase(baseVersionsOf(data, 'assets', [a.id])); }}>{t('common.edit')}</Button>
                     <Button size="sm" variant="ghost" aria-label={t('nw.deleteAsset')} onClick={async () => { if (await confirm({ title: t('nw.deleteAsset.title', { name: a.name }), message: t('nw.deleteAsset.message'), confirmLabel: t('common.delete') })) { await repo.deleteAsset(a.id); toast.success(t('nw.assetDeleted')); } }}><Trash2 className="h-3.5 w-3.5" /></Button>
                   </div>
                 </div>

@@ -10,6 +10,7 @@ import { InfoTip } from '@/components/ui/Tooltip';
 import { errorMessage, isCloudConflict, useToast } from '@/components/ui/Toast';
 import { useBalances } from '@/features/hooks';
 import { ValidationError } from '@/data/repository';
+import { baseVersionsOf, withBaseVersions, type BaseVersion } from '@/data/baseVersions';
 import type { GoalPriority, GoalStatus, SavingsGoal } from '@/domain/types';
 import { computeGoalProgress, GOAL_STATE_LABELS, type GoalState } from '@/domain/calc/goals';
 import { COLOR_SWATCHES, ICON_NAMES } from '@/lib/icons';
@@ -38,6 +39,8 @@ export default function Goals() {
   const confirm = useConfirm();
   const balances = useBalances();
   const [form, setForm] = useState<Form | null>(null);
+  // T5 : version serveur de l'élément au moment où le formulaire d'édition en a pris la copie.
+  const [base, setBase] = useState<BaseVersion[]>([]);
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const [contrib, setContrib] = useState<{ goal: SavingsGoal; amount: number | null; date: string; note: string; withdraw: boolean } | null>(null);
   const [filter, setFilter] = useState<'active' | 'all'>('active');
@@ -60,7 +63,7 @@ export default function Goals() {
     if (amounts.blocked) return void toast.error(t('money.input.fixBeforeSave'));
     if (!form) return;
     try {
-      await repo.saveGoal({ ...form, linkedAccountId: form.linkedAccountId || undefined, trackLinkedAccount: !!form.linkedAccountId && form.trackLinkedAccount });
+      await withBaseVersions(repo, form.id ? base : null).saveGoal({ ...form, linkedAccountId: form.linkedAccountId || undefined, trackLinkedAccount: !!form.linkedAccountId && form.trackLinkedAccount });
       toast.success(t('goal.saved'));
       setForm(null);
     } catch (e) {
@@ -153,7 +156,7 @@ export default function Goals() {
                   {!g.trackLinkedAccount && g.status !== 'archived' && (
                     <Button size="sm" variant="outline" icon={<Coins className="h-3.5 w-3.5" />} onClick={() => setContrib({ goal: g, amount: g.monthlyContribution ?? null, date: today, note: '', withdraw: false })}>{t('goal.allocate')}</Button>
                   )}
-                  <Button size="sm" variant="ghost" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => { setErrors({}); setForm({ ...g }); }}>{t('common.edit')}</Button>
+                  <Button size="sm" variant="ghost" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => { setErrors({}); setForm({ ...g }); setBase(baseVersionsOf(data, 'goals', [g.id])); }}>{t('common.edit')}</Button>
                 </div>
               </div>
             );

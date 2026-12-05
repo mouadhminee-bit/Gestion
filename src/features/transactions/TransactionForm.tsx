@@ -20,6 +20,7 @@ import { hasErrors, validateTransactionDraft } from '@/domain/validation';
 import { addDays, gregorian } from '@/domain/dates';
 import { findDuplicates } from '@/domain/duplicates';
 import { ValidationError } from '@/data/repository';
+import { baseVersionsOf, withBaseVersions } from '@/data/baseVersions';
 import { t as tr } from '@/i18n/core';
 
 type OpenArgs = { mode: 'create'; type?: EditableTransactionType; preset?: Partial<TransactionDraft> } | { mode: 'edit'; id: ID };
@@ -97,6 +98,10 @@ function TransactionDialog({ args, onClose, onReopen }: { args: OpenArgs; onClos
     () => (editing?.transferId ? data.transactions.filter((t) => t.transferId === editing.transferId) : editing ? [editing] : []),
     [editing, data.transactions],
   );
+  // T5 : versions serveur des lignes de la copie (opération, ou les deux lignes d'un virement), prises
+  // dans le même instantané que le brouillon ; l'enregistrement et la suppression partent de ces
+  // versions, jamais de celles qu'une synchronisation aurait apportées depuis l'ouverture.
+  const [baseVersions] = useState(() => baseVersionsOf(data, 'transactions', group.map((t) => t.id)));
   const activeAccounts = data.accounts.filter((a) => !a.archived);
   const defaultAccount = (() => {
     try {
@@ -201,7 +206,7 @@ function TransactionDialog({ args, onClose, onReopen }: { args: OpenArgs; onClos
     }
     setSaving(true);
     try {
-      const records = editing ? await repo.updateTransaction(editing.id, d) : await repo.createTransaction(d);
+      const records = editing ? await withBaseVersions(repo, baseVersions).updateTransaction(editing.id, d) : await repo.createTransaction(d);
       if (file && !cloud) await repo.addAttachment(records[0].id, file);
       try {
         if (d.accountId) localStorage.setItem(LAST_ACCOUNT_KEY, d.accountId);
@@ -229,7 +234,7 @@ function TransactionDialog({ args, onClose, onReopen }: { args: OpenArgs; onClos
     });
     if (!ok) return;
     try {
-      await repo.deleteTransactions([editing.id]);
+      await withBaseVersions(repo, baseVersions).deleteTransactions([editing.id]);
       toast.success(tr('form.toast.deleted'));
       onClose();
     } catch (e) {

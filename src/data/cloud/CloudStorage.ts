@@ -25,6 +25,7 @@
 import type { NexoraDB } from '../db';
 import type { Collection, Key, StoragePort, TablePort, Tables, WhereClause } from '../storage';
 import type { ID } from '@/domain/types';
+import type { BaseVersion } from '../baseVersions';
 import { ALL_TABLES, PRIMARY_KEYS, type TableName } from '../tables';
 import { EXCLUDED_TABLES } from './mapping';
 import { CloudCacheDB, SERVER_VERSIONS_TABLE, assertCloudCacheName, isNewerVersion, type ServerVersionRecord } from './CloudCacheDB';
@@ -216,16 +217,26 @@ export class CloudStorage implements StoragePort {
    *     (un échec est toléré ici : la transaction refusera alors l'écriture) ;
    *  2. enregistre la version de chaque clé à sa première lecture, y compris hors
    *     transaction (beaucoup de méthodes lisent avant d'écrire) : la version attendue est
-   *     celle des données sur lesquelles l'opération s'est fondée.
+   *     celle des données sur lesquelles l'opération s'est fondée ;
+   *  3. versions de référence (T5) : pour les clés de `bases`, la version attendue est celle de
+   *     la copie du formulaire d'édition, enregistrée AVANT toute lecture — la version actualisée
+   *     du cache ne la remplace jamais. Le serveur refuse le lot si la ligne a changé depuis.
    */
-  async runOperation<R>(fn: () => Promise<R>): Promise<R> {
+  async runOperation<R>(fn: () => Promise<R>, bases: readonly BaseVersion[] = []): Promise<R> {
     if (this.operation) return fn(); // déjà dans une opération
+    const pinned = new Map<string, ServerVersionRecord>();
+    for (const b of bases) {
+      // Contrôlé avant tout appel : une référence inexploitable ne doit jamais devenir « aucune version ».
+      if (!ALL_TABLES.includes(b.table) || isLocalTable(b.table) || !Number.isSafeInteger(b.version) || b.version < 1 || (typeof b.key !== 'string' && !Array.isArray(b.key)))
+        throw new Error('Version de référence invalide (table, clé ou version) : opération refusée.');
+      pinned.set(keyStr(b.table, b.key), { table: b.table, key: keyString(b.key), version: b.version, deleted: false });
+    }
     try {
       await this.resolveUnconfirmed();
     } catch {
       /* résolution impossible : lecture autorisée, écriture refusée par transaction() */
     }
-    this.operation = new Map();
+    this.operation = pinned;
     try {
       return await fn();
     } finally {
