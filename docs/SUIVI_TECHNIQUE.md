@@ -9,7 +9,7 @@ uniquement par un lot validé qui la traite explicitement (test à l'appui).
 |---|---|---|---|---|
 | R1 | **Restauration de sauvegardes entre utilisateurs** : `restoreBackup` réutilise les identifiants de la sauvegarde. En local (même base), restaurer chez u2 la sauvegarde de u1 réattribue les lignes de u1 ; côté PostgreSQL, la clé primaire globale provoquerait une collision. **V3.4-d (arbitrage A2)** : en mode aligné, cette restauration sur le même serveur est refusée (`duplicate_key`), rien n'est écrit — attendu par `contract.test.ts` ; remappage reporté à V5. | Lot 2 (test `it.fails` dans `contract.test.ts`) | Lot 7 : remappage complet des identifiants (y compris références et clés textuelles d'échéances / notifications) | Le test `it.fails` devient un test normal et passe ; restauration d'une même sauvegarde dans deux comptes sans collision |
 | R2 | **Atomicité de `saveAsset` et de la valorisation initiale** : l'actif et sa première valorisation sont écrits dans deux opérations distinctes. Constat complémentaire (audit Lot 4) : la valorisation était validée **après** l'écriture de l'actif (valorisation invalide → actif créé puis erreur, y compris en mode local) ; `resetToEmpty` enchaînait trois écritures non atomiques. | Lot 2 (§ 8.7 du rapport) | **Lot 4, étape 4.1** : `saveAsset` et `resetToEmpty` en une seule transaction, validations avant toute écriture | Panne simulée entre les deux écritures → ni actif ni valorisation (test sur les deux repositories) — **corrigée et testée à l'étape 4.1 (23 tests, contrôles par mutation, `docs/LOT4_PLAN.md` § 4) ; levée formelle à la validation du Lot 4** |
-| R3 | **Concurrence entre plusieurs appareils** : `CloudRepository` sérialise les appels d'une instance, mais deux appareils peuvent modifier la même ligne. | Lot 2 (§ 8.1) | Lot 3 : colonne `version` et métadonnées de synchronisation ; Lot 4 : contrôle de version optimiste dans `apply_changeset` (rejet + rechargement, sans fusion automatique) ; Lot 5 : récupération des changements | Test à deux clients : la seconde écriture concurrente sur une ligne est rejetée avec un conflit, aucune donnée n'est perdue — **partiellement réalisé (étape 4.3)** : protocole ChangeSet v1 (versions attendues, `changesetId`), versions dans le cache, serveur simulé : la seconde écriture concurrente est rejetée en entier, rien n'est perdu (deux appareils, deux onglets, lecture hors transaction — `docs/LOT4_PLAN.md` § 6). **Étape 4.4 (implémentée, non qualifiée)** : contrôle optimiste dans PostgreSQL (`apply_changeset`, migration 8) — toutes les versions vérifiées avant écriture, verrou par utilisateur ; testé avec deux sessions réelles (seconde écriture → `version_conflict`, rien d'écrasé) sur PG 16/17 éphémères (`docs/LOT4_PLAN.md` § 7). ~~**Restent** : qualification 4.5 (suites adaptées) et 4.6 (HTTP), rechargement après conflit (Lot 5)~~ — **mis à jour (Lot 0)** : contrôle optimiste qualifié sur la pile Supabase **locale** (suites adaptées : SQL 1 847 / 1 847 ; HTTP 302 / 302 avec deux utilisateurs réels : seconde écriture concurrente → `version_conflict`, rien d'écrasé ; deux requêtes simultanées → une seule acceptée), reproduit à l'identique dans le Codespace (`docs/LOT0_QUALIFICATION.md` § 10). **Restent** : qualification hébergée, rechargement après conflit (Lot 5) — **mis à jour (V4.3, 01/12/2026)** : rechargement des lignes en conflit, mise à jour du cache et message, sans fusion, implémentés et qualifiés **en local** (tests applicatifs et navigateur réel contre la pile Supabase locale : voir section V4.3) ; **reste** : recette sur NEXORA-DEV (P62) |
+| R3 | **Concurrence entre plusieurs appareils** : `CloudRepository` sérialise les appels d'une instance, mais deux appareils peuvent modifier la même ligne. | Lot 2 (§ 8.1) | Lot 3 : colonne `version` et métadonnées de synchronisation ; Lot 4 : contrôle de version optimiste dans `apply_changeset` (rejet + rechargement, sans fusion automatique) ; Lot 5 : récupération des changements | Test à deux clients : la seconde écriture concurrente sur une ligne est rejetée avec un conflit, aucune donnée n'est perdue — **partiellement réalisé (étape 4.3)** : protocole ChangeSet v1 (versions attendues, `changesetId`), versions dans le cache, serveur simulé : la seconde écriture concurrente est rejetée en entier, rien n'est perdu (deux appareils, deux onglets, lecture hors transaction — `docs/LOT4_PLAN.md` § 6). **Étape 4.4 (implémentée, non qualifiée)** : contrôle optimiste dans PostgreSQL (`apply_changeset`, migration 8) — toutes les versions vérifiées avant écriture, verrou par utilisateur ; testé avec deux sessions réelles (seconde écriture → `version_conflict`, rien d'écrasé) sur PG 16/17 éphémères (`docs/LOT4_PLAN.md` § 7). ~~**Restent** : qualification 4.5 (suites adaptées) et 4.6 (HTTP), rechargement après conflit (Lot 5)~~ — **mis à jour (Lot 0)** : contrôle optimiste qualifié sur la pile Supabase **locale** (suites adaptées : SQL 1 847 / 1 847 ; HTTP 302 / 302 avec deux utilisateurs réels : seconde écriture concurrente → `version_conflict`, rien d'écrasé ; deux requêtes simultanées → une seule acceptée), reproduit à l'identique dans le Codespace (`docs/LOT0_QUALIFICATION.md` § 10). **Restent** : qualification hébergée, rechargement après conflit (Lot 5) — **mis à jour (V4.3, 01/12/2026)** : rechargement des lignes en conflit, mise à jour du cache et message, sans fusion, implémentés et qualifiés **en local** (tests applicatifs et navigateur réel contre la pile Supabase locale : voir section V4.3) ; **recetté sur NEXORA-DEV le 03/12/2026 (P62 : 22 / 22)** |
 
 ## Points ouverts (non bloquants, à suivre)
 
@@ -488,7 +488,7 @@ Points consignés en V4.2 :
 
 | # | Point | Statut | Lot |
 |---|---|---|---|
-| P57 | **Recette de V4.2 sur NEXORA-DEV non réalisée** : critères du § 7 (« une création sur A apparaît sur B (ouvert) en ≤ 60 s sans rechargement », « suppressions propagées ») vérifiés seulement en local (serveur simulé, vrai SDK) ; la recette exige des écritures sur un compte de test, avec deux navigateurs : autorisation distincte | **recette réalisée sur DEV (01/12/2026)** : 18 PASS, 0 FAIL, 1 NON TESTÉ (voir « Recette fonctionnelle sur NEXORA-DEV ») ; **reste ouvert** pour une seule réserve : **B1, retour au premier plan réel, NON TESTÉ** | V4.2 (recette sur DEV) |
+| P57 | **Recette de V4.2 sur NEXORA-DEV non réalisée** : critères du § 7 (« une création sur A apparaît sur B (ouvert) en ≤ 60 s sans rechargement », « suppressions propagées ») vérifiés seulement en local (serveur simulé, vrai SDK) ; la recette exige des écritures sur un compte de test, avec deux navigateurs : autorisation distincte | **recette réalisée sur DEV (01/12/2026)** : 18 PASS, 0 FAIL, 1 NON TESTÉ (voir « Recette fonctionnelle sur NEXORA-DEV ») ; la seule réserve, **B1 (retour au premier plan réel)**, NON TESTÉE le 01/12, est **qualifiée sur DEV le 04/12/2026 : PASS, 22 / 22** (voir « Qualification réelle de B1 ») ; **levé (04/12/2026)** | V4.2 (recette sur DEV) |
 | P58 | **Contraintes de déploiement du client V4.2** : (a) **la migration 9 (M9, `pull_changes`) doit être appliquée AVANT le déploiement du client V4.2** sur tout environnement : chaque chargement complet commence par un appel à `pull_changes` (borne, A2-b) ; sans la fonction, ce chargement échoue et l'espace Cloud reste inaccessible (écran d'échec du chargement — conséquence déduite du code, non testée contre un serveur sans M9). NEXORA-DEV est conforme (M9 appliquée le 23/11/2026) ; à respecter pour la production. (b) Onglets d'anciennes versions pendant un déploiement (**déduction, non testée**) : le cache passe en version 3 ; un onglet resté sur l'ancien code (version 2) serait fermé par la montée de version et ne pourrait plus lire son cache avant d'être rechargé (le cache est jetable : un rechargement suffit) | accepté, à documenter pour la mise en production | V7 |
 | P59 | **Recul momentané de versions par un chargement complet dans un autre onglet** (comportement de V3, inchangé) : le chargement remplace tout le cache par sa propre lecture ; corrigé à la synchronisation suivante, puisque le curseur est remis à la borne de ce chargement | accepté | — |
 
@@ -517,7 +517,7 @@ preuves hors dépôt : `/workspaces/nexora-n2/p57/` (manifeste `SHA256SUMS`, 47 
 | A2 — modification sur A, `online` sur B | PASS | 353 ms | 94 ms | ≤ 18 ms | 60 ms |
 | A3 — suppression sur A, propagée à B (version supprimée dans le cache, ligne absente) | PASS | 350 ms | 76 ms | ≤ 83 ms | 17 ms |
 | B1 — création sur B, propagée à A (évènement réel `online`) | PASS | 270 ms | 41 ms | ≤ 38 ms | 7 ms |
-| **B1 — retour au premier plan RÉEL (`visibilitychange` émis par le navigateur)** | **NON TESTÉ** | aucun changement réel de visibilité possible dans l'environnement (Xvfb, Chromium piloté : onglet voisin, réduction de fenêtre, émulation du focus essayés) ; aucun navigateur de bureau. Un évènement **simulé** déclenche bien une synchronisation : chemin applicatif seulement, **ne valide pas** le comportement du navigateur | | | |
+| **B1 — retour au premier plan RÉEL (`visibilitychange` émis par le navigateur)** | **NON TESTÉ** le 01/12/2026 ; **qualifié le 04/12/2026 : PASS** (voir « Qualification réelle de B1 ») | le 01/12 : aucun changement réel de visibilité possible dans l'environnement (Xvfb, Chromium piloté : onglet voisin, réduction de fenêtre, émulation du focus essayés) ; aucun navigateur de bureau. Un évènement **simulé** déclenche bien une synchronisation : chemin applicatif seulement, **ne valide pas** le comportement du navigateur | | | |
 | C1 — synchronisation interrompue (requête coupée) puis reprise | PASS / PASS | curseur inchangé pendant la coupure (1690 → 1690), puis 1690 → 1695 ; rattrapage en 222 ms | 42 ms | ≤ 28 ms | ≈ 0 |
 | E2 — suppression sur B, propagée à A | PASS | 253 ms | 39 ms | ≤ 36 ms | 8 ms |
 | Sans rechargement ; absence de doublons et de pertes ; aucune donnée étrangère dans les caches ; versions des caches = serveur (E1) | PASS ×4 | 0 rechargement ; synchronisation par `pull_changes` uniquement (aucune nouvelle lecture de table) | | | |
@@ -662,11 +662,208 @@ Points consignés en V4.3 :
 |---|---|---|---|
 | P60 | **Nouvel essai depuis un formulaire d'édition resté ouvert après un conflit** (relevé par la revue critique de V4.3, défaut M1) : le formulaire contient une copie complète de l'élément prise à son ouverture ; recommencé tel quel après le rechargement, il aurait réécrit **les autres champs** avec leurs anciennes valeurs, par-dessus les changements faits ailleurs, sans que l'utilisateur le voie (avant V4.3, le même essai reproduisait le conflit) | **corrigé** : les formulaires d'édition d'un élément existant sont fermés sur conflit ; l'utilisateur rouvre l'élément dans sa version rechargée. Vérifié de bout en bout pour les comptes (test d'interface avec contrôle négatif ; navigateur réel K1) ; autres formulaires : même correction, vérifiée par revue de code | V4.3 |
 | P61 | Traductions de la clé `cloud.write.conflictReloaded` (23 langues) non relues par des locuteurs natifs (comme P41, P48) | ouvert | V6 |
-| P62 | **Recette de V4.3 sur NEXORA-DEV non réalisée** : conflits qualifiés seulement en local (tests applicatifs, navigateur réel contre la pile Supabase locale). Une recette sur DEV exigerait des écritures sur un compte de test, deux navigateurs : autorisation distincte | ouvert | V4.3 (recette sur DEV) |
-| P63 | **Formulaire d'opération resté ouvert pendant la suppression de l'opération ailleurs** (relevé pendant la correction de la revue de V4.3) : le formulaire retrouve l'opération modifiée dans les données **en direct** (`TransactionForm.tsx`, `editing`) ; si la synchronisation la supprime (sans conflit) pendant que le formulaire reste ouvert, l'enregistrement pourrait **créer une nouvelle opération** au lieu d'échouer. **Déduction issue de la lecture du code, non testée** ; risque préexistant (depuis la synchronisation incrémentale de V4.2), **hors périmètre de V4.3**, non corrigé ; à confirmer par un test avant toute décision | ouvert (à qualifier) | décision séparée |
+| P62 | **Recette de V4.3 sur NEXORA-DEV non réalisée** : conflits qualifiés seulement en local (tests applicatifs, navigateur réel contre la pile Supabase locale). Une recette sur DEV exigerait des écritures sur un compte de test, deux navigateurs : autorisation distincte | **levé (03/12/2026)** : recette réalisée sur DEV, 22 / 22 (voir « Recette fonctionnelle de V4.3 sur NEXORA-DEV ») | V4.3 (recette sur DEV) |
+| P63 | **Formulaire d'opération resté ouvert pendant la suppression de l'opération ailleurs** (relevé pendant la correction de la revue de V4.3) : le formulaire retrouve l'opération modifiée dans les données **en direct** (`TransactionForm.tsx`, `editing`) ; si la synchronisation la supprime (sans conflit) pendant que le formulaire reste ouvert, l'enregistrement pourrait **créer une nouvelle opération** au lieu d'échouer. **Déduction issue de la lecture du code, non testée** ; risque préexistant (depuis la synchronisation incrémentale de V4.2), **hors périmètre de V4.3**, non corrigé ; à confirmer par un test avant toute décision. **Qualifié le 05/12/2026 : non reproduit** (voir « Qualification de P63 »). Dès que l'opération disparaît des données, le formulaire est remplacé par le dialogue « Opération introuvable », qui n'a aucun bouton d'enregistrement (`TransactionForm.tsx:250`). Un clic forcé sur le formulaire encore affiché, après l'application de la suppression, échoue avec « Élément introuvable » : aucune écriture, aucune création | **qualifié : non reproduit** (durcissement facultatif à décider) | décision séparée |
 
-État global : **V4.3** : développée et qualifiée en local (01/12/2026), aucun commit ; recette sur DEV
-non réalisée (P62) ; **V4.2** : P57 ouvert pour la seule réserve B1 ; **V4.4** : non commencée.
+État global à la date de la partie locale : **V4.3** : développée et qualifiée en local (01/12/2026),
+recette sur DEV non réalisée (P62) ; **V4.4** : non commencée (situation actualisée ci-dessous).
 
 Réserves toujours ouvertes après la partie locale de V4.3 : P62, P57 (B1 réel), P61, P63 (à qualifier),
 P56, P53, P8 (propriété assumée), P40 (atténué), P58, P38, P41, P45, P46, P48, P49.
+
+**Recette fonctionnelle de V4.3 sur NEXORA-DEV (P62, 03/12/2026, autorisation explicite)** — client
+V4.3 du commit `13ca2965ad9a2763d55d37e019e63d8480a722a4`, construit hors dépôt et servi sur
+`localhost` (build vérifié identique, octet pour octet, à une reconstruction depuis ce commit ;
+arbre `bace648f…`) ; trois contextes Chromium : **A** et **B** = compte de test **S2** (deux
+« appareils », B maintenu périmé jusqu'au conflit), **C** = compte de test **S3** (isolation). Script
+de recette hors dépôt (`p62.cjs`, `beb3af08…`), essai à blanc complet sur la pile Supabase locale au
+préalable (22 / 22) ; garde-fous appliqués avant tout envoi : au plus 3 connexions, 20 envois
+`apply_changeset` (compte S2 seul, tables `accounts`, `savings_goals`, `goal_contributions`, lignes
+`P62-V43-<marque>-` ou contributions d'un objectif de la campagne, ou suppression d'une ligne de la
+campagne), 2 `resolve_changeset` ; S3 en lecture seule ; toute autre écriture bloquée. Préfixe de la
+campagne : `P62-V43-98f989`. Scripts et preuves hors dépôt : `/workspaces/nexora-n2/p62/` (manifeste
+`SHA256SUMS`, 30 fichiers, `a7c05b64…`) ; aucun jeton, mot de passe ni adresse dans les preuves.
+
+| Scénario | Verdict | Résultats (navigateurs **et** données persistées sur le serveur) |
+|---|---|---|
+| K1 — A change la couleur, B (formulaire resté ouvert) change le nom | PASS | lot de B refusé (HTTP 409 `version_conflict`, version attendue 1) ; serveur inchangé (version 2, nom d'origine, couleur de A) ; cache de B actualisé ; message « rouvrez l'élément » en 68 ms ; formulaire de B fermé ; rouvert : version à jour (nom enregistré sur le serveur, couleur de A sélectionnée) ; nouvel essai explicite : version 3, **nom de B et couleur de A conservée** |
+| K2 — A modifie, B (périmé) supprime | PASS | suppression refusée (409) ; formulaire fermé ; B affiche la version de A ; serveur : rien supprimé, version inchangée |
+| K3 — A supprime, B (formulaire resté ouvert) modifie | PASS | modification refusée (409) ; formulaire fermé ; élément retiré de B (liste et cache) ; serveur : toujours supprimé, version inchangée, **aucune réactivation ni modification** |
+| K4 — lot de plusieurs lignes (contribution = objectif + nouvelle contribution) | PASS | lot de 2 lignes refusé en entier (409) ; objectif inchangé (montant épargné 0, nom de A) ; contribution **non créée** ; nouvel essai : une seule contribution, montant épargné 0 → 50,00, nom de A conservé |
+| K5 — isolation | PASS | 11 récupérations de B, toutes avec le jeton de S2 ; cache de B : uniquement S2 ; S3 : aucune donnée de la campagne, cache uniquement à lui |
+| K6 — erreurs autres qu'un conflit | PASS | erreur métier (nom vide) : aucun lot, aucun message de conflit, formulaire conservé ; réseau coupé : message « non confirmé », formulaire conservé, serveur inchangé ; retour du réseau : lot à l'issue inconnue résolu (`abandoned`), puis un seul enregistrement (version 3 → 4) |
+| Nettoyage, sans rechargement, garde-fous | PASS | 3 comptes, 1 objectif, 1 contribution supprimés logiquement ; 0 rechargement de page ; 0 requête bloquée ; 18 envois `apply_changeset` (dont 4 conflits), 1 résolution, 3 connexions |
+
+| Contrôle (lecture seule, juste avant et après la campagne) | Résultat |
+|---|---|
+| Données hors campagne | **inchangées** : 230 lignes, empreinte `fb6c2b54…` ; empreintes des 8 comptes identiques (dont les 45 lignes d'origine de S2 et S3) |
+| Données de la campagne | 3 comptes `P62-V43-98f989-…`, 1 objectif et 1 contribution, propriétaire S2, **tous supprimés logiquement** ; lots du protocole de S2 : 15 → 30 (14 appliqués, 1 abandonné, celui de K6) ; aucun effacement physique |
+| Sessions | sessions de la campagne révoquées (S2 et S3 : 0 session, 0 jeton actif) ; **sessions préexistantes intactes** (A, B, R1, S1 ; empreinte globale `327d8606…` identique) ; seul changement : `last_sign_in_at` de S2 et S3 (03/12/2026) |
+| Schéma | politiques, RLS des tables, droits et fonctions inchangés ; 9 migrations ; 8 utilisateurs ; aucune session `nexora-v41` restante ; aucun accès à PROD |
+
+Données résiduelles sur DEV : les 3 comptes, l'objectif et la contribution `P62-V43-98f989-…` de S2,
+supprimés logiquement ; un lot `abandoned` de S2 dans `private.changesets` ; `last_sign_in_at` de S2
+et S3 ; entrées éventuelles du journal d'Auth (non vérifiées). Sort des comptes de test : P49.
+
+État global à la date de la recette de V4.3 : **V4.3** : développée, qualifiée en local, commitée et
+poussée (`13ca296`), **recettée sur DEV (P62 levé, 22 / 22)** ; **V4.2** : P57 ouvert pour la seule
+réserve B1 ; **V4.4** : non commencée (situation actualisée ci-dessous).
+
+Réserves toujours ouvertes après la recette de V4.3 : P57 (B1 réel), P61 (traductions), P63 (à
+qualifier), P56, P53, P8 (propriété assumée), P40 (atténué), P58, P38, P41, P45, P46, P48, P49.
+
+### Qualification réelle de B1 — retour au premier plan (P57, 04/12/2026)
+
+Réserve B1 de P57 : vérifier, dans un vrai navigateur, que la synchronisation reprend quand
+l'application revient au premier plan, avec un **vrai** changement de visibilité (et non un évènement
+simulé). Qualification seulement : aucune modification du code.
+
+**Moyen d'obtenir un vrai changement de visibilité.** Le 01/12, toutes les tentatives passaient par un
+Chromium **lancé et piloté par Playwright**, et aucune n'avait changé la visibilité. Sondes du
+04/12, sans réseau :
+- Chromium **lancé directement** (sans Playwright ni ses options), piloté en CDP brut, deux onglets
+  dans la **même fenêtre**. Quand l'onglet voisin devient actif, l'onglet de l'application passe à
+  `hidden` ; quand il est réactivé, il repasse à `visible`. Les deux évènements `visibilitychange`
+  sont émis par le navigateur (`isTrusted: true`), alors qu'un évènement témoin simulé a
+  `isTrusted: false`.
+- Le même navigateur **rattaché à Playwright** (`connectOverCDP`), même avec l'émulation du focus
+  désactivée, ne change plus de visibilité.
+
+C'est donc le pilotage par Playwright qui empêchait le test du 01/12. **Moyen retenu :** l'appareil
+observé (B) est un Chromium 159 lancé directement et piloté en CDP brut ; le changement d'onglet est
+commandé au navigateur (`Target.createTarget` / `Target.activateTarget`, équivalent à un clic sur
+l'onglet, sans souris physique).
+
+**Protocole.**
+- **Client :** celui de P62, construit hors dépôt depuis `13ca296` et servi sur `localhost` (arbre
+  `bace648f…` vérifié juste avant l'exécution). Le code des déclencheurs (`CloudSync.start`) et la
+  période de 50 s sont identiques à ceux de `85f4705`, le commit recetté par P57.
+- **Appareils :** B (observé) et A (écrivain, Chromium piloté par Playwright), tous deux sur le
+  compte **S2** de NEXORA-DEV.
+- **Garde-fous de P62, appliqués avant tout envoi :**
+  - au plus 2 connexions ;
+  - au plus 10 lots `apply_changeset`, de A seulement, sur `accounts` seulement, sur les seules lignes
+    `P57B1-<marque>-…` ;
+  - aucune écriture possible depuis B (interception CDP `Fetch`) ;
+  - `resolve_changeset` et toute autre écriture bloqués.
+- **Essai à blanc :** complet sur la pile Supabase locale, 22 / 22.
+- **Phases :** chacune commence 1,5 s après une synchronisation de B déclenchée par la minuterie.
+  - **V0, témoin :** arrière-plan d'environ 20 s, sans modification.
+  - **V1 :** arrière-plan d'environ 23 s, pendant lequel A crée X1 et renomme X0 (version 2).
+  - **V2 :** arrière-plan d'environ 23 s, pendant lequel A supprime X1 et renomme X0 (version 3).
+  - **V3 :** arrière-plan d'environ 74 s, plus long qu'une période, pendant lequel A renomme X0
+    (version 4).
+  - **Nettoyage :** suppression logique de X0, B au premier plan.
+
+**Résultats sur NEXORA-DEV, client `13ca296` : 22 PASS, 0 FAIL.**
+
+| Phase | Arrière-plan réel | Reprise au retour au premier plan | Application sans rechargement | Période suivante (R1) |
+|---|---|---|---|---|
+| V0 (témoin) | `hidden` puis `visible`, `isTrusted`, 20,5 s | `pull_changes` **19 ms** après l'évènement `visible`, HTTP 200, 0 ligne | cache inchangé ; 0 rechargement | 50 000 ms |
+| V1 (création et modification) | 23,5 s ; **aucune requête de B** pendant l'arrière-plan ; cache de B encore à l'état antérieur juste avant le retour | **20 ms**, HTTP 200, 2 lignes (X1 v1, X0 v2) | affiché **177 ms** après le retour ; 0 rechargement, 0 navigation | 50 000 ms ; synchronisation suivante : 0 ligne (aucun doublon) |
+| V2 (suppression et modification) | 23,5 s ; aucune requête de B | **12 ms**, HTTP 200, 2 lignes (X1 v2 supprimée, X0 v3) | X1 retiré, X0 v3 affiché **176 ms** après le retour ; 0 rechargement | 50 000 ms ; 0 ligne |
+| V3 (arrière-plan long) | 73,6 s ; **la minuterie continue en arrière-plan** : une synchronisation 49,3 s après le masquage applique X0 v4 | **12 ms**, HTTP 200, 0 ligne (déjà à jour) | état v4 confirmé **130 ms** après le retour ; 0 rechargement | 49 189 ms après la synchronisation faite en arrière-plan |
+
+Mesures : 12 cycles de synchronisation de B, dont 4 déclenchés par le retour au premier plan, chacun
+entre 12 et 20 ms après l'évènement `visible` et entre 22 et 25 s après la dernière synchronisation de
+la minuterie. **Ce n'est donc pas la minuterie qui les déclenche.** Écarts mesurés de la minuterie :
+49 995, 50 000, 50 000, 50 000, **50 811** (en arrière-plan ; déduction non vérifiée : regroupement des
+minuteries d'un onglet masqué par Chromium), 49 189 et 50 000 ms. Au premier plan, une création sur A apparaît sur B en
+44 495 ms, et la suppression finale en 49 405 ms : les deux respectent le seuil de 60 s.
+
+| Contrôle (lecture seule, juste avant et après) | Résultat |
+|---|---|
+| Intégrité | serveur : 2 lignes `P57B1-078a9c-…` (aucun doublon) ; X0 en version 5 et X1 en version 2, **toutes deux supprimées logiquement** ; cache de B identique au serveur ; empreinte du cache de B **hors campagne inchangée** (aucune perte) |
+| Données hors campagne | **inchangées** : 230 lignes, `fb6c2b54…` ; empreintes des 8 comptes identiques |
+| Écritures | 7 lots, tous `applied` (lots du protocole de S2 : 30 → 37) ; 2 connexions ; **0 requête bloquée** ; aucun effacement physique |
+| Sessions | sessions de la campagne révoquées : S2 sans session ni jeton actif ; sessions préexistantes intactes (empreinte globale `327d8606…`) ; seul changement : `last_sign_in_at` de S2 (04/12/2026) |
+| Schéma | politiques, RLS, droits et fonctions inchangés ; 9 migrations ; aucun accès à PROD |
+
+Limites :
+- Le changement d'onglet est commandé par le protocole du navigateur, non par un clic physique.
+- La réduction de fenêtre et le changement d'application du système d'exploitation ne sont pas
+  couverts (aucun gestionnaire de fenêtres sous Xvfb).
+- Seul Chromium a été testé.
+
+Côté navigateur, ces trois chemins aboutissent au même évènement `visibilitychange`, que le
+déclencheur écoute. Il s'agit d'une **déduction non testée**.
+
+Données résiduelles sur DEV :
+- les 2 comptes `P57B1-078a9c-…` de S2, supprimés logiquement ;
+- `last_sign_in_at` de S2 ;
+- les entrées éventuelles du journal d'Auth, non vérifiées.
+
+Le sort des comptes de test relève de P49. Scripts et preuves sont conservés hors dépôt, dans
+`/workspaces/nexora-n2/p57-b1/` (manifeste `SHA256SUMS` de 20 fichiers, `bc0505b1…`) ; ils ne
+contiennent aucun jeton, mot de passe ni adresse.
+
+État global : **V4.2** : recettée sur DEV, **P57 levé** (B1 qualifié le 04/12/2026) ; **V4.3** :
+recettée sur DEV (P62 levé) ; **V4.4** : non commencée.
+
+Réserves toujours ouvertes à la date de la qualification de B1 : P61 (traductions), P63 (à
+qualifier), P56, P53, P8 (propriété assumée), P40 (atténué), P58, P38, P41, P45, P46, P48, P49.
+
+### Qualification de P63 — opération supprimée ailleurs pendant son édition (05/12/2026)
+
+Qualification seulement : aucune modification du code.
+
+**Environnement.**
+- Pile Supabase **locale** : vrai Postgres, vraies fonctions `apply_changeset` et `pull_changes`.
+- Client construit hors dépôt depuis `13ca296` (arbre `34a29c12…`).
+- Compte fictif local, deux appareils indépendants : deux contextes Chromium, avec des caches
+  distincts.
+- Synchronisation de B déclenchée par l'évènement réel `online`. Pour les cas « B pas encore
+  synchronisé », les récupérations de B sont retenues.
+- État du serveur lu en SQL (`READ ONLY`).
+- Deux exécutions complètes, aux résultats identiques : 11 PASS, 0 FAIL, 1 constat.
+
+| Cas | Résultat (B = appareil dont le formulaire est ouvert) |
+|---|---|
+| T1 — P63 : formulaire ouvert et montant modifié sur B, suppression sur A, synchronisation de B | le formulaire est remplacé par « Opération introuvable » : 0 bouton d'enregistrement, 0 champ ; touche Entrée sans effet ; **0 lot envoyé par B** ; serveur : opération supprimée (version 2), aucune ligne créée |
+| T2 — suppression sur A, puis enregistrement sur B pas encore synchronisé | lot de B refusé (409 `version_conflict`, version attendue 1, aucune création) ; données rechargées, formulaire fermé, opération retirée ; serveur : toujours supprimée, version et montant inchangés, **aucune réactivation** |
+| T3 — formulaire fermé puis rouvert autour de la suppression | la saisie non enregistrée est abandonnée à la fermeture ; formulaire rouvert puis synchronisation : « Opération introuvable » ; l'opération ne peut plus être ouverte depuis la liste ; 0 lot |
+| T4 — virement (2 lignes) supprimé sur A pendant son édition sur B | « Opération introuvable », 0 lot ; les 2 lignes sont supprimées sur le serveur (version 2) |
+| T6 — course forcée : clic sur « Enregistrer » dès que la suppression est appliquée au cache, avant le nouveau rendu | la course est atteinte (formulaire encore affiché au moment du clic) ; `updateTransaction` échoue avec « Élément introuvable » ; **0 lot** ; aucune ligne créée |
+| Bilan | **0 création envoyée par B**, sur l'ensemble des cas ; nombre de lignes du serveur inchangé |
+
+Mécanisme :
+- `editing` est relu dans les données en direct. Quand il devient indéfini en mode édition, le
+  composant affiche le dialogue « introuvable » au lieu du formulaire (contrôle placé avant tout
+  le reste). `createTransaction` n'est donc plus atteignable.
+- Un gestionnaire resté d'un rendu antérieur appelle `updateTransaction`. Celle-ci exige que la
+  ligne soit présente dans le cache (`own`), sinon elle échoue.
+- Un enregistrement envoyé avant la synchronisation est refusé par le serveur : la suppression a
+  incrémenté la version.
+
+La protection repose donc sur la structure du rendu, et non sur un contrôle explicite dans
+`save()`. Durcissement facultatif, à décider : refuser l'enregistrement si le mode est « édition »
+et que `editing` est absent, et ajouter un test de non-régression.
+
+Limites :
+- pile locale seulement, sans exécution sur DEV ;
+- Chromium seulement ;
+- dans T6, le clic est déclenché par programme pour forcer l'ordre des évènements ;
+- les autres points d'entrée (tableau de bord, détail d'un compte) ouvrent le même composant :
+  même comportement par déduction, non testé.
+
+**Constat voisin, hors scénario P63 : écrasement silencieux après synchronisation (T5).**
+1. B ouvre une opération.
+2. A en modifie le libellé ; la synchronisation met à jour le cache de B.
+3. Le formulaire de B reste ouvert avec l'**ancien** libellé.
+4. B change le montant et enregistre : HTTP 200, sans conflit, car la version attendue est la
+   version fraîchement synchronisée (2).
+5. Sur le serveur, en version 3, le montant de B est enregistré, mais le **libellé de A est perdu
+   sans avertissement**.
+
+Le défaut est reproduit deux fois. Sa cause : la copie complète prise à l'ouverture du formulaire
+est réécrite, et la synchronisation de V4.2 a rafraîchi la version attendue entre-temps, si bien que
+le contrôle de conflit de V4.3 ne se déclenche pas. Les autres formulaires d'édition par copie
+complète (comptes, par exemple : `updateAccount` reçoit tout le formulaire) suivent le même schéma :
+**déduction non testée**. Ce constat est à inscrire et à traiter par une décision séparée.
+
+Scripts et preuves sont conservés hors dépôt, dans `/workspaces/nexora-n2/p63/` (manifeste
+`SHA256SUMS` de 11 fichiers, `eb6a4fba…`). La pile locale a été détruite après les essais.
+
+Réserves toujours ouvertes : P61 (traductions), P63 (non reproduit ; durcissement facultatif à
+décider), écrasement silencieux après synchronisation (constat voisin de P63, à inscrire), P56,
+P53, P8 (propriété assumée), P40 (atténué), P58, P38, P41, P45, P46, P48, P49.
