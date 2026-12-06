@@ -664,7 +664,7 @@ Points consignés en V4.3 :
 | P61 | Traductions de la clé `cloud.write.conflictReloaded` (23 langues) non relues par des locuteurs natifs (comme P41, P48) | ouvert | V6 |
 | P62 | **Recette de V4.3 sur NEXORA-DEV non réalisée** : conflits qualifiés seulement en local (tests applicatifs, navigateur réel contre la pile Supabase locale). Une recette sur DEV exigerait des écritures sur un compte de test, deux navigateurs : autorisation distincte | **levé (03/12/2026)** : recette réalisée sur DEV, 22 / 22 (voir « Recette fonctionnelle de V4.3 sur NEXORA-DEV ») | V4.3 (recette sur DEV) |
 | P63 | **Formulaire d'opération resté ouvert pendant la suppression de l'opération ailleurs** (relevé pendant la correction de la revue de V4.3) : le formulaire retrouve l'opération modifiée dans les données **en direct** (`TransactionForm.tsx`, `editing`) ; si la synchronisation la supprime (sans conflit) pendant que le formulaire reste ouvert, l'enregistrement pourrait **créer une nouvelle opération** au lieu d'échouer. **Déduction issue de la lecture du code, non testée** ; risque préexistant (depuis la synchronisation incrémentale de V4.2), **hors périmètre de V4.3**, non corrigé ; à confirmer par un test avant toute décision. **Qualifié le 05/12/2026 : non reproduit** (voir « Qualification de P63 »). Dès que l'opération disparaît des données, le formulaire est remplacé par le dialogue « Opération introuvable », qui n'a aucun bouton d'enregistrement (`TransactionForm.tsx:250`). Un clic forcé sur le formulaire encore affiché, après l'application de la suppression, échoue avec « Élément introuvable » : aucune écriture, aucune création | **qualifié : non reproduit** (durcissement facultatif à décider) | décision séparée |
-| T5 | **Écrasement silencieux après synchronisation** (constat voisin de P63, relevé pendant sa qualification le 05/12/2026 ; **distinct de P63**) : un formulaire d'édition ouvert pendant que la synchronisation V4.2 actualise l'élément réécrivait sa copie complète, prise à l'ouverture, à partir de la version actualisée du cache : écriture acceptée (HTTP 200), changement fait ailleurs perdu sans avertissement | **corrigé, qualifié en local, en attente de validation** (05/12/2026) : le formulaire retient la version serveur lue à son ouverture et le **serveur** (`apply_changeset`, inchangé) refuse le lot entier si l'élément a changé ; traitement V4.3 ensuite (voir « Correction de T5 ») | correction T5 |
+| T5 | **Écrasement silencieux après synchronisation** (constat voisin de P63, relevé pendant sa qualification le 05/12/2026 ; **distinct de P63**) : un formulaire d'édition ouvert pendant que la synchronisation V4.2 actualise l'élément réécrivait sa copie complète, prise à l'ouverture, à partir de la version actualisée du cache : écriture acceptée (HTTP 200), changement fait ailleurs perdu sans avertissement | **corrigé, qualifié en local puis sur NEXORA-DEV** (05/12/2026, voir « Qualification DEV de T5 » ; réserves : Chromium seulement, budgets des mois suivants non couverts) : le formulaire retient la version serveur lue à son ouverture et le **serveur** (`apply_changeset`, inchangé) refuse le lot entier si l'élément a changé ; traitement V4.3 ensuite (voir « Correction de T5 ») | correction T5 |
 
 État global à la date de la partie locale : **V4.3** : développée et qualifiée en local (01/12/2026),
 recette sur DEV non réalisée (P62) ; **V4.4** : non commencée (situation actualisée ci-dessous).
@@ -1022,10 +1022,80 @@ dans les résultats (analyse faite). Scripts et preuves conservés hors dépôt,
   fait après réouverture.
 
 Réserves toujours ouvertes :
-- T5 : corrigé et qualifié en local, en attente de validation ;
+- T5 : corrigé, qualifié en local puis sur NEXORA-DEV (réserves ci-dessous) ;
 - P61 (traductions) ;
 - P63 (non reproduit ; durcissement facultatif à décider) ;
 - P56, P53 ;
 - P8 (propriété assumée) ;
 - P40 (atténué) ;
 - P58, P38, P41, P45, P46, P48, P49.
+
+### Qualification DEV de T5 — vrai serveur, vrai navigateur (05/12/2026)
+
+But : vérifier sur NEXORA-DEV, avec deux contextes indépendants, que la correction T5 (commit
+`af67edd`) empêche l'écrasement silencieux. Aucune modification de code, de schéma, de migration,
+de fonction SQL, de RLS ou d'Auth. Aucun accès à PROD.
+
+**Client de recette.**
+- Construit hors dépôt depuis un `git archive` de `af67eddb8347ab9105fb284b8de7d2f1730e1340`
+  (330 fichiers, identiques à l'arbre du commit) ; aucune modification non commitée.
+- Construction DEV reproductible (deux constructions identiques, empreinte `4f2353205b7dd673`) ;
+  clé anonyme identique à celle de P62 (vérifiée sans affichage).
+
+**Garde-fous** (repris de P57 et P62, appliqués par le navigateur de test avant tout envoi).
+- Seules l'application locale et l'API DEV sont joignables ; au plus 2 connexions par mot de
+  passe ; un seul compte de test existant (S2), ouvert dans deux contextes Chromium (A et B).
+- `apply_changeset` : au plus 60 lots, uniquement le compte de test, uniquement 8 tables (comptes,
+  catégories, opérations, budgets, objectifs, récurrences, dettes, actifs), uniquement des lignes
+  de la campagne (marque unique `T5DEV-<6 hex>`). B ne crée jamais rien.
+- `resolve_changeset`, `DELETE` REST et toute autre écriture : bloqués ; un blocage arrête la
+  campagne, le nettoyage logique est tenté dans tous les cas.
+- Relevés SQL en `READ ONLY` uniquement (transaction annulée), lanceur refusant tout autre script.
+
+**Répétition locale** (pile Supabase locale, vraies fonctions SQL, comptes fictifs, mêmes deux
+contextes) : essais 1 et 2 arrêtés proprement sur des sélecteurs d'interface (corrigés dans le
+script de test, aucune requête bloquée) ; essais 3 et 4 complets, 61 PASS / 0 FAIL chacun, 52 lots,
+13 / 13 lignes supprimées logiquement ; lignes locales préexistantes, schéma et sessions inchangés.
+
+**Campagne DEV** (05/12/2026, 22:25 à 22:27 UTC, marque `T5DEV-e1afb1`) : **61 PASS / 0 FAIL**,
+52 lots (A : 33 HTTP 200 ; B : 9 HTTP 200 et 10 HTTP 409), 2 connexions, 0 requête bloquée,
+2 déconnexions.
+
+| Scénario | Résultat sur DEV |
+|---|---|
+| T5-A : compte, description changée sur A, nom changé sur B | A : 200 (v1 → v2). B, formulaire ouvert pendant la synchronisation : **409** (attendue 1) ; serveur v2, description de A, nom inchangé ; message, formulaire fermé ; rouvert avec la valeur de A → 200 (attendue 2), v3 avec les deux changements |
+| T5-B1 : opération supprimée par A, B non synchronisé | A : 200 (supprimée, v2). B : **409** (attendue 1) ; serveur toujours supprimé, v2, montant inchangé : **aucune réactivation** ; message, formulaire fermé, opération retirée du cache de B |
+| T5-B2 : opération supprimée par A, B synchronisé | « Opération introuvable », aucun bouton d'enregistrement, **0 lot** envoyé par B |
+| T5-C : virement (2 lignes), libellé changé sur A, montant sur B | **409** sur le lot de 2 opérations (attendue 1 / 1) ; les 2 lignes restent en v2, libellé de A, montant inchangé : **aucune écriture partielle** ; rouvert → 200, v3 / v3 |
+| T5-D : opération, dette, objectif, récurrence, actif, catégorie, budget du mois affiché | même déroulé que T5-A pour chacun : 200 pour A, **409** pour B (attendue = version d'ouverture), valeur de A conservée, champ de B inchangé, message et fermeture, puis 200 après réouverture avec les deux changements |
+| T5-E : non-régression | 12 créations par l'interface, toutes 200 ; aucune création par B ; aucun écrasement ; intégrité ci-dessous |
+
+**Vérification serveur** (SQL `READ ONLY`, avant / après).
+- Schéma (politiques, RLS, droits, fonctions, 9 migrations) : identique.
+- Données hors campagne : 230 lignes, empreinte `fb6c2b54…` **inchangée** ; empreintes des
+  8 comptes inchangées (S2 `5e9582f79c7e96fb`).
+- Sessions : identiques (8 utilisateurs, 6 sessions, `327d8606…`) ; S2 revenu à 0 session ; seule
+  sa date de dernière connexion a changé.
+- Lots de S2 : 37 → 79 (+42 appliqués = 52 envoyés − 10 refusés) : les lots refusés ne laissent
+  aucune trace côté serveur.
+
+**Données résiduelles sur DEV** (compte S2, marque `T5DEV-e1afb1`) : 13 lignes, **toutes supprimées
+logiquement** (2 comptes, 1 catégorie, 1 dette, 1 objectif, 1 récurrence, 1 actif, 1 budget de
+décembre 2026, 5 opérations dont les 2 lignes du virement) ; aucune échéance, évaluation ni
+remboursement créé ; aucun effacement physique. Elles sont exclues des empreintes de référence
+par le préfixe `T5DEV-`.
+
+Scripts et preuves hors dépôt, dans `/workspaces/nexora-n2/t5dev/` (manifeste `SHA256SUMS` de
+207 fichiers, `d458a5f0…`). Aucun identifiant, jeton ni adresse dans les résultats.
+
+**Limites et réserves maintenues.**
+- Chromium seulement ; un seul compte, deux contextes du même navigateur de test.
+- Budgets : seul le mois affiché est protégé et testé ; les budgets des mois suivants ne sont
+  **pas** couverts.
+- Coût de la lecture de `serverVersions` à chaque instantané : non mesuré sur gros volumes.
+- Échec d'affichage de l'essai local 1 (qualification locale du 05/12) : non reproduit, cause non
+  vérifiée.
+- Note de la ligne d'arrivée d'un virement réécrite lors d'un enregistrement volontaire :
+  comportement antérieur, inchangé.
+- Ligne sans version connue à l'ouverture et autres points d'entrée du formulaire d'opération :
+  déductions, non testées sur DEV.
