@@ -2104,13 +2104,21 @@ décision A6 reste à prendre par l'utilisateur ; elle ne conditionne pas V4.4.
 - R9 : `r9-dev/SHA256SUMS-preparation-locale` (396 fichiers), `campagne/SHA256SUMS` (8),
   `campagne/SHA256SUMS-inventaire`.
 
-**État Git.**
-- HEAD `63e665b`, branche `claude/stoic-edison-8s0vhq`, à jour avec son origine ; **aucun commit
-  V4.4**.
-- 46 fichiers suivis modifiés et 15 non suivis : les 14 fichiers V4.4 et
-  `docs/R9_PROTOCOLE_DEV.md`.
-- Code hors `docs/` : +1 384 / −93 lignes dans les fichiers suivis, plus les 14 fichiers non
-  suivis. Empreinte du diff hors `docs/` : `abc70e04…3cc5f2`, inchangée depuis la qualification.
+**État Git** *(mis à jour le 07/12/2026)*.
+- **Commit V4.4 : `364309a1b86fa130f5694e28bdfcb6bab5a593d6`**
+  (`feat(v4.4): offline read-only mode and ordered reconnection (D4)`), parent `63e665b`, branche
+  `claude/stoic-edison-8s0vhq`. Commit **local** : **non poussé** (1 commit d'avance sur
+  `origin`, resté à `63e665b`) et **non déployé**.
+- Contenu : 62 fichiers, soit 59 de code (45 modifiés, 14 nouveaux) et 3 de documentation
+  (`SUIVI_TECHNIQUE.md`, `R9_PROTOCOLE_DEV.md`, `PLAN_DIRECTEUR_V1.md`). Arbre de travail propre
+  juste après le commit (seuls subsistent les fichiers ignorés).
+- Code hors `docs/` : +1 384 / −93 lignes dans les fichiers déjà suivis, plus 14 fichiers
+  nouveaux. Empreinte du diff hors `docs/` des fichiers déjà suivis (`63e665b..364309a`) :
+  `abc70e04…3cc5f2`, identique à la qualification ; les 14 fichiers nouveaux sont identiques aux
+  sources qualifiées (`r9-dev/sources/`).
+- *État au 06/12/2026, à la clôture (historique)* : HEAD `63e665b`, à jour avec son origine,
+  aucun commit V4.4 ; 46 fichiers suivis modifiés et 15 non suivis (les 14 fichiers V4.4 et
+  `docs/R9_PROTOCOLE_DEV.md`).
 
 **Verdict : V4.4 CLÔTURÉE techniquement et documentairement**, sans réserve bloquante. Aucun
 élément technique n'empêche la clôture.
@@ -2118,8 +2126,10 @@ décision A6 reste à prendre par l'utilisateur ; elle ne conditionne pas V4.4.
 Deux actions restent hors du périmètre de cette consolidation et ne bloquent pas la clôture :
 - **Versionner V4.4.** Le code qualifié n'existe que dans l'espace de travail et dans l'archive
   `r9-dev/sources/`. Un commit relève de l'utilisateur ; il devra reproduire l'empreinte
-  `abc70e04…` pour conserver la traçabilité des qualifications.
+  `abc70e04…` pour conserver la traçabilité des qualifications. **Fait le 07/12/2026** :
+  commit `364309a…`, empreinte reproduite (voir « État Git »).
 - **Archiver le plan directeur V1.** Le suivi y renvoie, mais il ne figure pas dans le dépôt.
+  **Fait le 07/12/2026** : `docs/PLAN_DIRECTEUR_V1.md`, inclus dans le commit V4.4.
 
 *Complément du 07/12/2026 — archivage du plan directeur V1.* Le plan est désormais versionné
 dans `docs/PLAN_DIRECTEUR_V1.md`. L'archive reproduit à l'identique, depuis le journal de la
@@ -2129,3 +2139,11 @@ V2.1-0), la validation et l'acte qui fixe D-1, D-2, D-4, D-5. Chaque bloc porte 
 la comparaison octet par octet avec les messages sources est conforme pour les 7 blocs
 (original : 324 lignes, `2d08fa61…`). Le périmètre non suivi passe de 15 à 16 fichiers avec
 ce document. Il ne reste que le versionnement de V4.4, qui relève de l'utilisateur.
+*(État historique du 07/12/2026, antérieur au commit V4.4 : voir le complément suivant.)*
+
+*Complément du 07/12/2026 — versionnement de V4.4.* Sur autorisation de l'utilisateur, V4.4 est
+versionnée par le commit `364309a1b86fa130f5694e28bdfcb6bab5a593d6` (62 fichiers, parent
+`63e665b`). Ce commit est **local** : il n'est **ni poussé ni déployé**. L'empreinte du code
+hors `docs/` reste `abc70e04…3cc5f2`, ce qui préserve la traçabilité des qualifications locales
+et R9. Aucune action ouverte ne subsiste pour V4.4 ; le push et tout déploiement relèvent d'une
+décision distincte de l'utilisateur. R9 reste à rejouer à la clôture de V4.5.

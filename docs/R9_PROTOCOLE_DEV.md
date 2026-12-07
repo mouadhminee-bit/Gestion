@@ -1,7 +1,10 @@
 # R9 — Protocole de qualification sur NEXORA-DEV (préparation, 06/12/2026)
 
 **Statut : exécutée sur NEXORA-DEV le 06/12/2026 (§ 12) — R9 LEVÉE POUR V4.4**, à rejouer à la
-clôture de V4.5. Aucune action sur PROD. Aucun commit, aucun push. V4.5 n'est pas commencée.
+clôture de V4.5. Aucune action sur PROD. La campagne R9 elle-même n'a entraîné aucun commit ni
+push ; V4.4 a été versionnée ultérieurement par le commit
+`364309a1b86fa130f5694e28bdfcb6bab5a593d6` (07/12/2026), local et non poussé à cette date.
+V4.5 n'est pas commencée.
 
 ## 1. Définition originale de R9
 
