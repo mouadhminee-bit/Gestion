@@ -2107,8 +2107,11 @@ décision A6 reste à prendre par l'utilisateur ; elle ne conditionne pas V4.4.
 **État Git** *(mis à jour le 07/12/2026)*.
 - **Commit V4.4 : `364309a1b86fa130f5694e28bdfcb6bab5a593d6`**
   (`feat(v4.4): offline read-only mode and ordered reconnection (D4)`), parent `63e665b`, branche
-  `claude/stoic-edison-8s0vhq`. Commit **local** : **non poussé** (1 commit d'avance sur
-  `origin`, resté à `63e665b`) et **non déployé**.
+  `claude/stoic-edison-8s0vhq`. **Poussé le 07/12/2026** sur `origin`, avec le commit
+  documentaire `33800f8e4c7571ee3810b4a60b5cfccbaaa63f05` (avance rapide `63e665b..33800f8`,
+  sur autorisation explicite) ; branche de production Netlify inchangée (voir le complément
+  « push de V4.4 »). *(Avant le push : commit local, 1 commit d'avance sur `origin`, resté à
+  `63e665b`, non déployé.)*
 - Contenu : 62 fichiers, soit 59 de code (45 modifiés, 14 nouveaux) et 3 de documentation
   (`SUIVI_TECHNIQUE.md`, `R9_PROTOCOLE_DEV.md`, `PLAN_DIRECTEUR_V1.md`). Arbre de travail propre
   juste après le commit (seuls subsistent les fichiers ignorés).
@@ -2147,3 +2150,16 @@ versionnée par le commit `364309a1b86fa130f5694e28bdfcb6bab5a593d6` (62 fichier
 hors `docs/` reste `abc70e04…3cc5f2`, ce qui préserve la traçabilité des qualifications locales
 et R9. Aucune action ouverte ne subsiste pour V4.4 ; le push et tout déploiement relèvent d'une
 décision distincte de l'utilisateur. R9 reste à rejouer à la clôture de V4.5.
+*(État historique du 07/12/2026, antérieur au push : voir le complément suivant.)*
+
+*Complément du 07/12/2026 — push de V4.4.* Sur autorisation explicite de l'utilisateur, la
+branche `claude/stoic-edison-8s0vhq` est poussée vers `origin` (`mouadhminee-bit/Gestion`), sans
+forçage : avance rapide `63e665b..33800f8`. Le distant pointe sur
+`33800f8e4c7571ee3810b4a60b5cfccbaaa63f05` et contient, dans l'ordre, `364309a` (V4.4) puis
+`33800f8` (consolidation documentaire). Constaté avant et après le push : les autres branches
+distantes sont inchangées, dont la branche de production Netlify
+`claude/nexora-finance-platform-81blaa` (`5fd37c3`) et `nexora-dev` (`341f3da`). Déduction, non
+mesurée : la production n'est pas redéployée, puisqu'elle se publie depuis sa propre branche
+(`AUDIT_LOT1_CLOUD.md`, D10 ; `CODESPACES.md`, § 7). Un éventuel déploiement de branche dépend
+d'un réglage Netlify qui n'a pas pu être vérifié (tableau de bord inaccessible). Aucun accès à
+DEV ni à PROD, aucune modification de Supabase. V4.5 n'est pas commencée.
