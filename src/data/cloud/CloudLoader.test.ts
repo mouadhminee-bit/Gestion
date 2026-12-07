@@ -237,8 +237,10 @@ describe('V3.4-b [T] — écriture atomique dans IndexedDB', () => {
     const clears = d.log.filter((e) => e.type === 'deleteRange').map((e) => e.table);
     const adds = d.log.filter((e) => e.type === 'add').map((e) => e.table);
     expect(clears).toEqual([...CLOUD_TABLES, SERVER_VERSIONS_TABLE, SYNC_STATE_TABLE]);
-    expect(adds).toEqual([...CLOUD_TABLES, SERVER_VERSIONS_TABLE, SYNC_STATE_TABLE]);
+    // V4.4 : syncState reçoit le curseur PUIS le marqueur de chargement complet (même transaction).
+    expect(adds).toEqual([...CLOUD_TABLES, SERVER_VERSIONS_TABLE, SYNC_STATE_TABLE, SYNC_STATE_TABLE]);
     expect(d.log.map((e) => e.type)).toEqual([...clears.map(() => 'deleteRange'), ...adds.map(() => 'add')]);
+    expect(await d.cache.table(SYNC_STATE_TABLE).get('load')).toMatchObject({ id: 'load', userId: uid, cursor: expect.any(String) });
     expect(new Set(d.log.map((e) => e.table))).toEqual(new Set(LOADED_TABLES));
   });
 

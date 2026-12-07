@@ -202,7 +202,7 @@ export default function Settings() {
               </Select>
             </Field>
             <Field label={t('settings.language')} hint={t('set.languageHint')}>
-              <LanguageSelect onChanged={(next) => repo.updateSettings({ language: next, locale: next === 'fr' ? 'fr-MA' : languageInfo(next).locale })} />
+              <LanguageSelect onChanged={(next) => repo.updateSettings({ language: next, locale: next === 'fr' ? 'fr-MA' : languageInfo(next).locale }).catch((e: unknown) => { toast.error(errorMessage(e)); throw e; })} />
             </Field>
             <Field label={t('settings.numberFormats')}>
               <Select value={settings.locale} onChange={(e) => update({ locale: e.target.value })}>{localeOptions(lang).map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}</Select>
@@ -379,7 +379,7 @@ function CategoriesManager() {
         {!sub && <Button size="icon-sm" variant="ghost" aria-label={t('cat.addSub')} onClick={() => setForm({ name: '', kind: c.kind, nature: c.nature, parentId: c.id, icon: c.icon, color: c.color })}><Plus className="h-3.5 w-3.5" /></Button>}
         <Button size="icon-sm" variant="ghost" aria-label={t('common.edit')} onClick={() => { setForm({ id: c.id, name: c.name, kind: c.kind, nature: c.nature, parentId: c.parentId, icon: c.icon, color: c.color }); setBase(baseVersionsOf(data, 'categories', [c.id])); }}><Pencil className="h-3.5 w-3.5" /></Button>
         {c.archived ? (
-          <Button size="icon-sm" variant="ghost" aria-label={t('common.reactivate')} onClick={() => repo.updateCategory(c.id, { archived: false })}><ArchiveRestore className="h-3.5 w-3.5" /></Button>
+          <Button size="icon-sm" variant="ghost" aria-label={t('common.reactivate')} onClick={() => repo.updateCategory(c.id, { archived: false }).catch((e: unknown) => toast.error(errorMessage(e)))}><ArchiveRestore className="h-3.5 w-3.5" /></Button>
         ) : (
           <Button size="icon-sm" variant="ghost" aria-label={t('cat.archiveOrDelete')} onClick={() => remove(c)}><Archive className="h-3.5 w-3.5" /></Button>
         )}
@@ -464,7 +464,7 @@ function RatesManager() {
           <thead><tr className="text-start text-xs text-muted"><th className="py-1">{t('common.date')}</th><th>{t('rate.pair')}</th><th className="text-end">{t('rate.rate')}</th><th /></tr></thead>
           <tbody className="divide-y divide-line/5">
             {rates.map((r) => (
-              <tr key={r.id}><td className="py-1.5">{fmt.date(r.date)}</td><td>1 {r.base} = {r.quote}</td><td className="text-end num">{r.rate.toLocaleString(settings.locale, { maximumFractionDigits: 6 })}</td><td className="text-end"><Button size="icon-sm" variant="ghost" aria-label={t('rate.delete')} onClick={() => repo.deleteRate(r.id)}><Trash2 className="h-3.5 w-3.5" /></Button></td></tr>
+              <tr key={r.id}><td className="py-1.5">{fmt.date(r.date)}</td><td>1 {r.base} = {r.quote}</td><td className="text-end num">{r.rate.toLocaleString(settings.locale, { maximumFractionDigits: 6 })}</td><td className="text-end"><Button size="icon-sm" variant="ghost" aria-label={t('rate.delete')} onClick={() => repo.deleteRate(r.id).catch((e: unknown) => toast.error(errorMessage(e)))}><Trash2 className="h-3.5 w-3.5" /></Button></td></tr>
             ))}
           </tbody>
         </table>

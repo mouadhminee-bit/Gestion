@@ -1885,6 +1885,16 @@ const es: Messages = {
   'cloud.write.cacheStale': "Tu cambio está guardado en el servidor, pero este dispositivo no pudo actualizarse. Recarga la página.",
   'cloud.feature.unavailable': "Esta función aún no está disponible en el modo Cloud.",
   'cloud.limited': "En el modo Cloud, la restauración de copias de seguridad, los datos de demostración y los adjuntos aún no están disponibles.",
+  'cloud.offline.write': "Sin conexión: solo consulta. Este cambio no se ha guardado; vuelve a intentarlo cuando se restablezca la conexión.",
+  'cloud.status.offlineUnverified': "Sin conexión — solo consulta. Sesión no verificada desde el {date}.",
+  'cloud.status.offline': "Sin conexión — solo consulta: los cambios se rechazan hasta que vuelva la conexión.",
+  'cloud.status.reconnecting': "Reconectando: verificando la sesión y actualizando los datos…",
+  'cloud.status.unavailable': "Servicio inaccesible — solo consulta. Vuelve a intentarlo en un momento.",
+  'cloud.status.failed': "La actualización de los datos ha fallado — solo consulta. Vuelve a intentarlo; si el problema persiste, cierra sesión.",
+  'cloud.status.retry': "Reintentar",
+  'cloud.storage.notPersisted': "El navegador no garantiza la conservación de los datos de este dispositivo: la consulta sin conexión dejará de ser posible si los borra.",
+  'auth.signedOutOffline': "Sesión cerrada en este dispositivo; no es posible revocarla en el servidor sin conexión.",
+  'auth.err.offlineRefused': "Servicio inaccesible, y la consulta sin conexión no es posible en este dispositivo (última verificación demasiado antigua, reloj incoherente o datos locales ausentes). Vuelve a intentarlo cuando se restablezca la conexión.",
 };
 
 export default es;

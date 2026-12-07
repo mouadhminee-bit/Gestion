@@ -300,6 +300,23 @@ Points consignés en clôture de V3.7 :
 Réserves toujours ouvertes après V3.7 : P38 (avant V7), P41 et P46 (traductions, V6), P45 (V5),
 P48, P49 (décision A6).
 
+*Complément P49 du 06/12/2026 (inventaire consolidé des données de test persistantes sur
+NEXORA-DEV ; relevés SQL en lecture seule).* Aucune donnée de test n'a été supprimée ; la décision A6
+(sort des comptes de test) reste **ouverte** et relève de l'utilisateur.
+- **Comptes** : A, B, P42, R1, S1 à S4 (8, depuis V3.7) et, depuis le 06/12/2026, **`R9DEV-e84fb2`**
+  (uid `a549ea6a…`, confirmé, 1 identité, 41 lignes : profil 1, réglages 1, compte 1, catégories 38 ;
+  4 lots appliqués ; aucune session ouverte). Identifiants hors dépôt :
+  `/workspaces/nexora-n2/r9-dev/compte/compte-r9dev.env` (mode 600). Inventaire détaillé :
+  `/workspaces/nexora-n2/r9-dev/campagne/inventaire-donnees-persistantes.txt` (manifeste propre).
+- **Lignes de campagnes** (relevé T5 du 05/12/2026, toutes supprimées logiquement sauf P55) :
+  P55 (1 compte de S1, actif) ; P57 (3) ; P57B1 (2) ; P62-V43 (3 comptes, 1 objectif,
+  1 contribution) ; T5DEV-e1afb1 (14 lignes sur 8 tables, compte S2). Lots du protocole : S2 79
+  (78 appliqués, 1 abandonné), S3 7.
+- **Totaux** : 254 lignes métier (dont 23 supprimées logiquement) au relevé T5 et, inchangés, au
+  relevé R9 « avant » ; 295 après R9 (+41, toutes du compte `R9DEV`).
+- **Sessions Auth** relevées le 06/12/2026 (avant et après R9, identiques) : A 2, B 2, R1 1, S1 1 ;
+  P42, S2, S3, S4 : 0. Messages du bac à sable Mailtrap : conservés.
+
 ## Plan directeur V1 — V4.1 : récupération des changements (M9), développement et qualification locale (22/11/2026)
 
 Périmètre (ligne V4.1 du plan directeur V1) : fonction serveur de récupération des changements
@@ -1099,3 +1116,1016 @@ Scripts et preuves hors dépôt, dans `/workspaces/nexora-n2/t5dev/` (manifeste 
   comportement antérieur, inchangé.
 - Ligne sans version connue à l'ouverture et autres points d'entrée du formulaire d'opération :
   déductions, non testées sur DEV.
+
+## Plan directeur V1 — V4.4 : fonctionnement hors ligne, développement et qualification locale (06/12/2026)
+
+Périmètre (ligne V4.4 du plan directeur V1, D4 ; décisions V4.0 A1, A1-a, A1-b, A1-c' = C0, A1-d,
+R5) : lecture depuis le cache, écritures refusées avec un message clair, lot en attente résolu au
+retour du réseau, indicateur d'état. Développement et qualification **en local uniquement** (tests
+applicatifs, Chromium réel sur la pile Supabase locale) : aucun accès à DEV ni à PROD ; aucune
+migration ; aucune modification du schéma, d'Auth, de la RLS ni des fonctions SQL ; décisions V4.0
+et plan directeur inchangés. V4.5 non commencée.
+
+### Architecture
+
+| Élément | Contenu | Fichiers |
+|---|---|---|
+| Décision d'accès hors ligne (A1, A1-a, A1-b) | Accordé seulement si : session présente dans le stockage du SDK **au format de la version figée 2.119.0** (jetons non vides, `expires_at` numérique, `user.id` UUID ; tout autre format → refus) ; enregistrement d'accès du **même** utilisateur ; dernière vérification réussie (`getUser` **puis** chargement complet) datant de **7 jours au plus** ; dates valides, non futures ; recul d'horloge ≤ **5 min** (date la plus avancée vue, mémorisée) ; cache présent, au schéma attendu, avec **marqueur de chargement complet** du même utilisateur. Le contrôle du cache ouvre IndexedDB sans version et annule toute création : une base absente n'est jamais créée. L'enregistrement ne contient **aucun jeton** : version, utilisateur, deux dates | `src/data/cloud/offlineAccess.ts` |
+| Marqueur de chargement complet | Écrit dans **la même transaction** que le chargement complet (`syncState`, clé `load` : utilisateur, date, curseur) ; aucun changement de schéma IndexedDB | `src/data/cloud/CloudCacheDB.ts`, `src/data/cloud/CloudLoader.ts`, `src/data/cloud/CloudSync.ts` (typage) |
+| Clé de session du SDK | Calculée pour 2.119.0 (`sb-<hôte>-auth-token`) **et** comparée à celle du client réel au démarrage ; divergence → aucun mode hors ligne | `src/features/auth/CloudApp.tsx` (`offlinePortFor`) |
+| État de session `offline` | Vérification impossible **pour cause de réseau ou de délai** (jamais pour une session refusée) → décision d'accès ; accordé → `offline` (consultation seule), refusé → écran d'erreur (`auth.err.offlineRefused`, ou message réseau si aucun enregistrement). Jeton d'accès expiré hors ligne (SDK : `INITIAL_SESSION` sans session mais session conservée) → même décision. Retour du réseau (`online`), renouvellement du jeton ou « Réessayer » → vérification complète. Session terminée pendant cette vérification (révoquée pendant la coupure, SIGNED_OUT du SDK) → cache et enregistrement de l'utilisateur hors ligne supprimés, message « session expirée » (correction de la qualification finale) | `src/features/auth/useCloudSession.ts` |
+| Démarrage après le délai d'initialisation | Hors ligne avec un jeton d'accès expiré (dernier renouvellement > 1 h), le SDK 2.119.0 réessaie le renouvellement pendant ~25 s (limite interne de 30 s) ; quand **la même** initialisation se termine, `CloudBoot` poursuit le démarrage **sans clic** (routeur toujours monté **après** la fin de l'initialisation : ordre V3.7 inchangé ; aucune initialisation relancée). **Assainissement :** navigateur hors ligne (`navigator.onLine` faux) → l'écran d'attente « Vérification de la session… » reste affiché jusqu'à **45 s** (`OFFLINE_BOOT_TIMEOUT_MS`) au lieu de l'écran trompeur « le service ne répond pas » à 15 s ; en ligne, délai de 15 s inchangé | `src/features/auth/CloudApp.tsx` (`CloudBoot`) |
+| Démarrage hors ligne immédiat (06/12/2026) | Le démarrage n'attend plus l'initialisation du SDK quand **les trois** conditions sont réunies : adresse **déjà propre** (`isPristineHref` : aucun retour de lien et nettoyage V3.7 sans effet — revue du 06/12/2026), session du SDK stockée, absence de réseau **constatée**. Constat : navigateur hors ligne (`navigator.onLine` faux) → immédiat ; sinon, si l'initialisation dure plus de 1,5 s, une requête de joignabilité `GET <service>/auth/v1/health` **sans en-tête, jeton ni cookie** (`no-cors`, `credentials: 'omit'`) : échec réseau → injoignable ; toute réponse → joignable ; délai (3 s) → rien de conclu, attente du SDK comme avant. Constat fait → `CloudBoot` monte routeur et barrière, qui prend **la même décision d'accès hors ligne** (`offline.evaluate`, mêmes règles A1) : accordé → espace hors ligne (consultation seule, aucun `HttpTransport`), refusé → écran de refus. Le SDK poursuit son initialisation en arrière-plan, inchangé ; sa fin ne remonte rien. Une vérification aboutie (`getUser`) l'emporte toujours ; un renouvellement réussi (`TOKEN_REFRESHED`) ou le retour du réseau (`online`) relance la vérification complète (ordre D). La session initiale du **même** utilisateur lue dans le stockage n'est pas une preuve de retour du réseau (ignorée) ; celle d'un autre utilisateur → vérification complète. Déconnexion hors ligne : attente bornée à 45 s (le SDK ne l'exécute qu'après son initialisation) | `src/data/cloud/networkCheck.ts`, `CloudApp.tsx` (`CloudBoot`, `CloudGate`), `src/features/auth/useCloudSession.ts`, `src/data/cloud/auth.ts` (`OFFLINE_BOOT_TIMEOUT_MS`) |
+| Coquille hors ligne (A, assainissement) | Service worker produit **au build Cloud seulement** (`VITE_DATA_BACKEND=supabase` ; le build local de la production Netlify n'en contient aucun), enregistré par `CloudApp` en production seulement. Navigation : **réseau d'abord**, coquille en cache si le réseau échoue ; fichiers du build (liste et empreinte calculées au build) : cache d'abord ; **même origine, GET seulement** : aucune requête vers l'API interceptée ni mise en cache, aucune donnée d'utilisateur dans ce cache. Aucun `skipWaiting` ; à l'activation, seuls les anciens caches `nexora-shell-*` sont supprimés. Échec d'enregistrement : sans autre conséquence que l'absence de démarrage à froid hors ligne | `src/data/cloud/appShellWorker.ts`, `vite.config.ts`, `CloudApp.tsx` |
+| Espace hors ligne de démarrage | `openOfflineWorkspace` : cache + lecteur d'instantané + règles de **lecture** communes ; toute autre méthode → `CloudOfflineError` avant toute lecture ou écriture. N'importe **ni** `CloudRepository`, **ni** `HttpTransport`, ni `CloudStorage`, ni `CloudSync`, ni la source HTTP, ni le SDK | `src/data/cloud/offlineWorkspace.ts`, `OfflineWorkspaceView` dans `CloudApp.tsx` |
+| Transport paresseux | `HttpTransport` créé par une **fabrique**, à l'ouverture d'un espace **en ligne** seulement | `cloudWorkspace.ts`, `CloudApp.tsx` |
+| Perte du réseau en session | Phase de connectivité `online` / `offline` / `reconnecting` : hors de `online`, toute méthode non lecture est refusée (`CloudOfflineError`) **avant** le dépôt (aucun appel, aucune écriture locale, aucune file) ; synchronisation suspendue. Écriture d'issue inconnue (réponse perdue, service injoignable), que le navigateur se déclare en ligne **ou non** → phase `offline` (consultation seule) ; navigateur en ligne → reconnexion complète immédiate (ordre D ci-dessous), sinon au retour du réseau (correction R5 du 06/12/2026, voir « Revue finale ») | `src/data/cloud/cloudWorkspace.ts` (`refuseWhenOffline`, `createConnectivity`), `src/data/cloud/CloudSync.ts` (`setPaused`, déclencheur `online` délégué) |
+| Reconnexion (ordre D) | 1-2. `getUser` + identité (`verifySessionUser` ; refusée → déconnexion locale) ; 3. chargement complet (même cycle qu'au démarrage, dans la file des opérations) ; enregistrement d'accès renouvelé ; 4. récupération incrémentale ; 5. lot à l'issue inconnue résolu (R5) ; **ensuite seulement** écritures acceptées. Une seule reconnexion à la fois ; tout échec laisse l'espace en consultation seule. Retour après démarrage hors ligne : vérification, chargement complet, puis récupération immédiate à l'ouverture de l'espace en ligne | `cloudWorkspace.ts`, `src/data/cloud/auth.ts`, `CloudApp.tsx` |
+| R5 | Le lot reste **en mémoire** (`CloudStorage`) ; jamais renvoyé : seule sa résolution (`resolve_changeset`) est demandée, par un symbole du dépôt (`RESOLVE_UNCONFIRMED`, aucune méthode métier ajoutée), dans la même file ; issue `none` / `applied` / `abandoned` ; application au cache gardée par la version la plus haute (aucune double application) | `src/data/cloud/CloudRepository.ts`, `src/data/cloud/CloudStorage.ts` |
+| Déconnexion hors ligne (C0) | Le SDK supprime la session locale **avant** la tentative de révocation (vérifié dans le code 2.119.0). Si la révocation échoue faute de réseau **et** que plus aucune session n'est présente dans le stockage → déconnexion réussie, message exact « Déconnecté de cet appareil ; révocation sur le serveur impossible hors ligne. » ; enregistrement et cache supprimés ; aucun jeton conservé, aucune nouvelle tentative. Session encore présente ou refus non réseau → échec signalé | `useCloudSession.ts`, `CloudApp.tsx` |
+| Persistance (A1-d) | `navigator.storage.persist()` demandé une fois par page après le premier chargement réussi (et à l'ouverture hors ligne) ; refus ou API absente → information masquable, cache utilisable tant qu'il existe | `src/data/cloud/storagePersistence.ts`, `src/features/auth/CloudStatus.tsx` |
+| Indicateurs et messages | Bandeau : « non vérifié depuis le … », hors ligne, reconnexion, service injoignable, mise à jour échouée, « Réessayer » ; écriture refusée → `cloud.offline.write` (toast, y compris pour une écriture non traitée par l'écran) ; 10 clés dans les 24 langues (traductions non relues par des locuteurs natifs) | `CloudStatus.tsx`, `src/components/ui/Toast.tsx`, `src/i18n/locales/*.ts` |
+| Écritures d'un clic (assainissement) | Les sept écritures Cloud qui ne traitaient pas l'échec affichent le message traduit habituel (`errorMessage` : `cloud.offline.write`, `cloud.write.unconfirmed`, …) : langue, réactivation de catégorie, suppression de taux, suppression d'évaluation, trois actions de notification. Aucun réessai, aucune file ; en ligne, comportement inchangé. Langue : en cas d'échec, l'interface **ne change pas** de langue (`LanguageSelect` n'applique la langue qu'après l'enregistrement) | `src/pages/Settings.tsx`, `src/pages/NetWorth.tsx`, `src/components/layout/AppShell.tsx`, `src/components/ui/LanguageSelect.tsx` |
+
+Exceptions aux décisions antérieures, conformes à V4.0 : accès sans vérification serveur
+(consultation seule, A1) ; lecture du stockage interne du SDK (A1-b) ; le cache n'est plus supprimé
+lors d'une coupure (il ne l'était déjà pas, D-3) mais l'est toujours à la fin de session.
+
+### Tests applicatifs
+
+`npm run check` après la revue ciblée V3.7 : **75 fichiers, 2 079 / 2 079 tests**, typage et build
+réussis (`CloudBoot.test.ts` 22 → 28, `CloudApp.test.ts` +2 ; module Cloud 314,31 kB, 85,89 kB
+compressé ; build local sans `sw.js`).
+`npm run check` après le démarrage hors ligne immédiat : **75 fichiers, 2 071 / 2 071 tests**, typage
+et build réussis (+1 fichier `networkCheck.test.ts` (4) ; `CloudBoot.test.ts` 18 → 22 ; `CloudOffline.test.ts`
+38 → 44 ; `CloudApp.test.ts` +2 ; détail dans « Démarrage hors ligne immédiat »).
+`npm run check` après l'assainissement des réserves : **74 fichiers, 2 055 / 2 055 tests**, typage et
+build réussis (+1 fichier `appShellWorker.test.ts` (5), `CloudOffline.test.ts` 28 → 38,
+`CloudBoot.test.ts` +2 ; détail dans « Assainissement des réserves »). Avant l'assainissement, après
+la correction R5 : **73 fichiers, 2 038 / 2 038 tests**, typage et build réussis (T5 : 67 fichiers,
+1 923 tests ; +6 fichiers, +115 tests, dont 4 du correctif « Mode confidentialité », 4 du
+correctif « Thème » et 4 de la correction R5 ; un test existant adapté au marqueur : `CloudLoader.test.ts`,
+deux ajouts dans `syncState`, même transaction). Suites V4.1, V4.2, V4.3 et T5 comprises, inchangées
+et réussies.
+
+**Effectifs finaux des fichiers de tests V4.4** (code final, `check-revue-v37.txt`) :
+
+| Fichier | Tests | Statut Git |
+|---|---|---|
+| `src/data/cloud/offlineAccess.test.ts` | 48 | nouveau |
+| `src/data/cloud/cloudConnectivity.test.ts` | 17 | nouveau |
+| `src/data/cloud/offlineWorkspace.test.ts` | 11 | nouveau |
+| `src/data/cloud/appShellWorker.test.ts` | 5 | nouveau |
+| `src/data/cloud/storagePersistence.test.ts` | 5 | nouveau |
+| `src/data/cloud/networkCheck.test.ts` | 4 | nouveau |
+| `src/features/auth/CloudOffline.test.ts` | 45 (44 avant la qualification finale) | nouveau |
+| `src/features/auth/CloudOfflineWiring.test.ts` | 5 | nouveau |
+| `src/features/auth/CloudBoot.test.ts` | 28 | modifié |
+| `src/features/auth/CloudApp.test.ts` | 25 | modifié |
+| `src/data/cloud/CloudLoader.test.ts` | 23 | modifié (marqueur) |
+
+Les effectifs cités dans la liste ci-dessous (par exemple `CloudOffline.test.ts` (28)) sont ceux
+de la date de la correction R5 ; les ajouts ultérieurs sont détaillés dans chaque sous-section.
+- `offlineAccess.test.ts` (48) : A1-b avec le **vrai SDK** (versions installées et déclarées 2.119.0,
+  clé de stockage du client réel, session écrite par `setSession`, supprimée par la déconnexion locale
+  **même quand la révocation échoue faute de réseau**) ; 11 formats incompatibles ; matrice des dates
+  (bornes 7 j et 5 min incluses) ; enregistrement ; cache (absent et non créé, marqueur absent,
+  d'un autre utilisateur, date ou curseur invalides, autre schéma, fabrique défaillante) ; décision
+  complète ;
+- `storagePersistence.test.ts` (5) ; `offlineWorkspace.test.ts` (11 : graphe des imports, lectures,
+  toutes les méthodes d'écriture refusées, cache inchangé) ;
+- `cloudConnectivity.test.ts` (17) : garde hors ligne, ordre exact de la reconnexion, arrêts à chaque
+  étape en échec, concurrence, fermeture ; R5 appliqué (une seule application serveur, jamais
+  renvoyé), abandonné, résolution impossible puis réussie ; comportement V4.3 inchangé sans
+  connectivité ; **+4 (correction R5, navigateur toujours « en ligne »)** : lot appliqué → consultation
+  seule, reconnexion automatique `verify` → `load` → `pull` → **puis** `resolve`, une seule
+  application ; lot perdu → « abandonné » après vérification ; session refusée → aucune résolution,
+  aucune écriture, lot jamais renvoyé ; service injoignable → consultation seule, rien résolu, puis
+  appliqué une seule fois. Ces 4 tests échouent sur le code d'avant la correction (4 / 4) ;
+- `CloudOffline.test.ts` (28, interface réelle, vrai SDK, serveur simulé ; dont 4 pour le correctif
+  « Mode confidentialité » et 4 pour le correctif « Thème », voir ci-dessous) et
+  `CloudOfflineWiring.test.ts` (5, câblage de **production**, constructeurs de `HttpTransport` et
+  `CloudRepository` instrumentés : 0 / 0 hors ligne, 1 / 1 au retour) ;
+- `CloudBoot.test.ts` (+1) : initialisation terminée après le délai → démarrage poursuivi sans clic,
+  routeur monté après la fin, une seule initialisation ;
+- **mutations** : 18 mutations des contrôles (fenêtre, horloge, date future, utilisateur, marqueur,
+  écritures hors ligne, import interdit, garde, vérification de session, ordre R5, récupération,
+  renvoi du lot, enregistrement non supprimé, C0 ×2, transport immédiat, clé du SDK, refus → accès),
+  plus 1 sur `CloudBoot` (fin tardive de l'initialisation ignorée), 1 sur le bouton « Mode
+  confidentialité » et 1 sur le bouton « Thème » (échec non traité) : **21 / 21 détectées** (code
+  de la correction R5, non rejouées depuis). Mutations ultérieures : assainissement 1, démarrage
+  hors ligne immédiat 5, revue V3.7 2 ; total **29 mutations, toutes détectées** (voir
+  « Consolidation finale »).
+
+### Qualification en navigateur réel
+
+Chromium (Playwright 1.65.1), pile Supabase **locale** (`supabase start`), application construite
+pour cette pile ; un compte **fictif créé sur la pile locale uniquement**. La coquille de
+l'application est servie depuis le disque (interception), la coupure réseau est réelle
+(`setOffline` + abandon des requêtes vers l'API) ; options Chromium désactivant les contrôles
+« réseau privé » (artefact du banc : coquille interceptée, API sur 127.0.0.1). IndexedDB, stockage et
+SDK réels. Chaque campagne qualifie **le build sur lequel elle a été exécutée**, pas le code final :
+la chronologie complète figure dans « Consolidation finale » (fin de section). Le tableau ci-dessous
+reprend la campagne du code après la correction R5 (`run8`, build identique octet pour octet à
+celui qualifié dans la copie isolée) : **64 PASS / 0 FAIL**, dont « aucune erreur JavaScript non
+interceptée dans la page » ; section R5 remplacée par les scénarios A à D (voir « Correction R5 »).
+Exécutions précédentes : 40 PASS / 1 FAIL avant le correctif « Mode confidentialité », 43 / 0 après,
+47 / 0 après le correctif « Thème » ; version candidate R5 dans la copie isolée : 64 / 0 à deux
+reprises. Campagnes ultérieures (`run9` à `run13`) : voir l'assainissement et le démarrage hors
+ligne immédiat. **Aucune campagne navigateur n'a été exécutée sur le code final** (après la revue
+ciblée V3.7). *Mise à jour : qualification navigateur du code final faite ensuite (`run17` à
+`run21`, build `CloudApp-B69f0210.js`), voir « Qualification navigateur finale ».*
+
+| Item | Résultat navigateur |
+|---|---|
+| 1, 7 | Démarrage hors ligne : consultation seule, bandeau « non vérifié depuis », données lues dans IndexedDB ; seule requête tentée : `GET /auth/v1/user` (aucune requête de données) |
+| 1 bis | Jeton d'accès expiré (+2 h) : accès accordé, **après ~26 s** (avant l'assainissement : écran d'attente 15 s, puis « le service ne répond pas » jusqu'à la fin de l'initialisation du SDK, puis espace hors ligne sans clic ; après : 25,7 s, écran d'attente maintenu — l'absence de l'écran d'erreur est vérifiée par `CloudBoot.test.ts`, le banc navigateur ne la contrôle pas ; **après le démarrage hors ligne immédiat : 0,3 s**) |
+| 2 | Horloge +8 jours : refus (~26 s, même cause ; **après le démarrage hors ligne immédiat : 0,3 s**) |
+| 3, 4, 4 bis, 5 (×2), 6 (×3) | Autre utilisateur, marqueur absent, aucun enregistrement, cache supprimé (et **non recréé**), session du SDK incompatible, date future, recul de 10 min, date invalide : refus en **0,3 s** |
+| 8, 9 | Écriture refusée avec message ; cache IndexedDB et serveur inchangés ; aucune requête d'écriture ni de récupération |
+| 10 | Ordre au retour : `getUser`, puis chargement complet, puis récupération incrémentale ; enregistrement renouvelé |
+| En session | Perte du réseau → bandeau « consultation seule », écriture refusée, aucun lot envoyé |
+| 11, 12 | Navigateur « en ligne » : dans la fenêtre de reconnexion qui résout le lot, `getUser` → `pull` → lectures (18 / 18 tables) → `pull` → `resolve`, un seul `resolve`, un seul lot. A (appliqué, réponse perdue) : version +1 une seule fois, rejeu → « replayed » ; B (perdu avant le serveur) : « abandonné », rejeu refusé (409) ; C (session révoquée) : déconnexion locale, aucun chargement ni `resolve` ; D (service injoignable puis retour) : résolu une seule fois. Écritures refusées pendant la reconnexion ; reconnexion ultérieure sans lot : ni `resolve` ni envoi ; cache = serveur |
+| 13 | Déconnexion hors ligne immédiate, message exact ; session du SDK, enregistrement et cache supprimés ; une seule tentative de révocation, aucune après le retour du réseau ; session serveur toujours active (limite C0) ; nouveau démarrage hors ligne impossible |
+| 14 | Chromium réel : `persisted()` = false → information affichée ; API forcée : refus → information masquable, application utilisable ; accord → aucune information |
+
+**Correctif autorisé — bouton « Mode confidentialité » (défaut antérieur à V4.4).** Cause : le
+bouton de la barre supérieure (`AppShell.tsx`, `TopBar`) appelait `repo.updateSettings(...)` sans
+traiter le rejet de la promesse. Hors ligne, le refus (`CloudOfflineError`) n'était signalé que par
+le filet global `OfflineWriteNotifier` (rejet non géré du navigateur) ; une écriture à l'issue
+inconnue (scénarios R5) produisait une erreur JavaScript non interceptée, sans message. Correction :
+le bouton intercepte l'échec et affiche le message traduit habituel (`errorMessage` :
+`cloud.offline.write` hors ligne, `cloud.write.unconfirmed` pour une issue inconnue) ; rien n'est
+réessayé ni mis en file ; en ligne, comportement inchangé. Le filet global est conservé. Tests
+(`CloudOffline.test.ts`, +4) : démarrage hors ligne et perte du réseau en session (message, mode
+inchangé, aucun lot, cache inchangé), issue inconnue (message « non confirmée »), en ligne (mode
+basculé, un seul lot, aucun message d'erreur) ; chacun vérifie l'absence de rejet non intercepté.
+Mutation (correctif retiré) : 3 tests en échec, le test en ligne réussit. Navigateur : R5-a et R5-b →
+message « non confirmée », 0 erreur JavaScript. Non traité (hors du périmètre autorisé) : le bouton
+voisin « Thème » avait la même construction (traité par le correctif suivant).
+
+**Correctif autorisé — bouton « Thème » (même défaut).** Cause identique : `repo.updateSettings`
+appelé sans traiter le rejet ; une issue inconnue (R5) produisait une erreur JavaScript non
+interceptée, sans message ; les refus hors ligne n'étaient signalés que par le filet global.
+Correction (`AppShell.tsx`, `TopBar`, sans autre changement) : même traitement que le bouton « Mode
+confidentialité » (`errorMessage` + message d'erreur existant) ; aucun réessai, aucune file, aucun
+mécanisme ajouté ; en ligne, comportement inchangé. Tests (`CloudOffline.test.ts`, +4) : démarrage
+hors ligne (message unique, thème inchangé dans le cache, aucune requête), perte du réseau en
+session (message, aucun lot, thème serveur inchangé), issue inconnue (message « non confirmée »), en
+ligne (thème basculé côté serveur, un seul lot, aucun message d'erreur) ; absence de rejet non
+intercepté vérifiée dans chacun. Mutation (correctif du seul bouton « Thème » retiré) : les 3 tests
+d'erreur « Thème » échouent ; les tests « Mode confidentialité » et le test en ligne réussissent.
+Navigateur (4 contrôles) : en ligne, thème basculé côté serveur (`dark` → `light`), un lot, aucune
+alerte ; hors ligne en session, message « consultation seule », aucun lot, serveur inchangé ; issue
+inconnue (réponse perdue), message « non confirmée », 0 erreur JavaScript ; au retour, lot résolu,
+appliqué une seule fois (version +1), jamais renvoyé. Le bouton « Thème » est masqué sous 640 px
+(inchangé) : la vérification navigateur est faite en largeur de bureau.
+
+**Qualification après l'assainissement des réserves (06/12/2026, pile locale, Chromium).**
+1. Campagne complète rejouée sur le nouveau build : **64 PASS / 0 FAIL** (items 1 bis 25,7 s et 2
+   25,8 s : durées inchangées, voir « Assainissement des réserves »). Le banc bloque désormais les
+   service workers (`serviceWorkers: 'block'`) : sa coquille reste servie par interception, comme
+   avant.
+2. **Démarrage à froid réel** (nouveau banc, `v44-demarrage-froid.cjs`) : coquille servie par un
+   **vrai serveur HTTP** (en-têtes de cache de `netlify.toml`), sans interception ; un compte fictif
+   créé sur la pile **locale**. Résultat : **10 PASS / 0 FAIL**.
+   - En ligne : service worker actif (portée « / ») ; cache de coquille de 84 fichiers, tous de la
+     même origine, aucune URL de l'API.
+   - Coupure réelle : **serveur arrêté et navigateur hors ligne**. L'application est chargée depuis
+     la coquille en 0,3 s, en consultation seule (« non vérifié depuis »), avec les données lues dans
+     IndexedDB. L'écriture est refusée avec message ; seule requête tentée : `GET /auth/v1/user`.
+   - Retour du réseau : reconnexion, puis navigation servie **par le serveur** (réseau d'abord,
+     compteur côté serveur).
+   - Aucune erreur JavaScript non interceptée.
+
+Défauts du banc corrigés pendant la qualification : l'horloge simulée de Playwright s'applique à tout
+le contexte (elle est remise à l'heure réelle après chaque cas) ; attente du rendu de l'espace
+(module chargé à la demande). Défaut **produit** révélé et corrigé : sans la poursuite du démarrage
+après le délai, un démarrage hors ligne avec jeton expiré restait bloqué sur l'écran d'erreur.
+
+### Limites et réserves
+
+État **après l'assainissement des réserves** du 06/12/2026 ; le classement complet (corrigé,
+transféré, limite acceptée, ouvert) figure dans « Assainissement des réserves » ci-dessous.
+
+- ~~Aucun service worker ni cache HTTP de l'application~~ — **corrigé** par l'assainissement
+  (coquille hors ligne des builds Cloud ; démarrage à froid sans réseau qualifié dans Chromium).
+  Constat d'origine : un démarrage à froid d'un vrai navigateur sans réseau ne pouvait pas charger
+  l'application elle-même ; le mode hors ligne ne servait que si la coquille était disponible.
+- Jeton de rafraîchissement déjà copié : une déconnexion hors ligne ne révoque pas la session côté
+  serveur ; un jeton copié auparavant reste utilisable jusqu'à son expiration (C0, limite acceptée).
+- Horloge locale : contrôle de cohérence, **pas** une barrière de sécurité (un recul progressif ou
+  une modification des deux dates n'est pas détectable localement).
+- Cache IndexedDB en clair ; Safari peut évincer le stockage après 7 jours sans visite (persistance
+  non garantie) : la consultation hors ligne est alors refusée proprement.
+- Hors ligne, le SDK peut tenter des renouvellements de jeton (appels Auth, pas de données).
+- ~~Démarrage hors ligne lent avec un jeton d'accès expiré (~26 s)~~ — **corrigé** le 06/12/2026
+  (« Démarrage hors ligne immédiat ») : 0,3 s navigateur hors ligne, 1,8 s navigateur « en ligne »
+  avec service injoignable (Chromium, pile locale). Reste : une **déconnexion** demandée pendant les
+  ~25 s de nouvelles tentatives du SDK attend leur fin (25,3 s mesurées, bornée à 45 s), le SDK
+  n'exécutant la déconnexion qu'après son initialisation.
+- Pièces jointes, restauration et démo : toujours indisponibles en mode Cloud (V5).
+- Traductions des 10 nouveaux messages non relues par des locuteurs natifs (comme P61).
+- Taille du module Cloud (chargé à la demande) : 297,95 → 312,04 kB (80,77 → 85,05 kB compressé ;
+  correction R5 : +0,01 kB ; assainissement : 312,44 kB, 85,21 kB compressé) ;
+  module principal 405,95 → 407,15 kB (+0,34 kB compressé : messages, nom d'erreur, correctifs des
+  deux boutons ; assainissement : 407,25 kB, 127,01 kB compressé, build de `npm run check`) ;
+  script de la coquille `sw.js` : 4,02 kB, **build Cloud seulement** (absent du build local de
+  `npm run check`, vérifié). Le mode local ne charge aucun code hors ligne. **Tailles finales**
+  (code final, build de `npm run check`) : module Cloud **314,31 kB** (85,89 kB compressé), module
+  principal **407,25 kB** (127,01 kB compressé), aucun `sw.js`.
+
+### Revue finale V4.4 — verdict et réserves consolidées (06/12/2026)
+
+Revue consolidée du diff V4.4 (fichiers suivis et non suivis) : **VALIDÉ SOUS RÉSERVES**, aucune
+anomalie bloquante. Contrôles de la revue (**état à la date de la revue, avant la correction R5** ;
+après la correction : 2 038 / 2 038 et 64 PASS / 0 FAIL, voir « Correction R5 ») : `npm run check`
+2 034 / 2 034 ; reconstruction du code alors actuel **identique octet pour octet** à la version
+qualifiée en navigateur (47 PASS / 0 FAIL) ;
+aucun changement hors de `src/` et `docs/` (ni migration, ni schéma, ni Auth, ni RLS, ni
+dépendance) ; aucun contrôle existant supprimé. V4.4 clôturée sous réserves. *État ultérieur :
+l'assainissement a ajouté `vite.config.ts` (production de la coquille hors ligne, builds Cloud
+seulement) ; toujours ni migration, ni schéma, ni Auth, ni RLS, ni dépendance.*
+
+**R5 sans passage hors ligne — écart partiel avec D et F, CORRIGÉ (changement autorisé le
+06/12/2026, voir « Correction R5 » ci-dessous).** Constat de la revue, avant correction : quand l'issue d'une écriture est inconnue alors que le navigateur reste « en ligne »
+(`navigator.onLine` vrai : réponse perdue, coupure courte non signalée), l'espace reste en phase
+`online` et le lot est résolu au début de l'écriture suivante par le mécanisme V4.3 conservé
+(`CloudStorage.transaction` / `runOperation`), **sans `getUser` préalable** ni chargement complet.
+Constaté par test (code inchangé) : journal `commit, resolve, commit` ; lot appliqué → résolu
+« appliqué », une seule application ; lot perdu → « abandonné », rien appliqué ; session révoquée
+(vérification qui répondrait « refusée ») → résolution ET nouvelle écriture acceptées, la
+vérification de session n'étant jamais demandée sur ce chemin. Aucune double application dans tous
+les cas : le lot n'est jamais renvoyé ; `apply_changeset` est idempotent par identifiant de lot
+(empreinte contrôlée) ; `resolve_changeset` rend « replayed » pour un lot appliqué et marque
+définitivement « abandoned » un lot inconnu (un envoi tardif est alors refusé). Côté serveur,
+PostgREST accepte un jeton d'accès encore valide après révocation de la session (constat P56). Le
+chemin hors ligne → en ligne (événement `offline` puis `online`, ou issue inconnue alors que le
+navigateur se déclare hors ligne) respecte, lui, l'ordre D (`getUser` → chargement → récupération →
+résolution).
+
+**Correction R5 (autorisée le 06/12/2026, qualifiée d'abord dans une copie isolée).** Changement
+unique, `cloudWorkspace.ts` (`onWriteError` de la connectivité) : toute écriture à l'issue inconnue
+fait passer l'espace en consultation seule, **que le navigateur se déclare en ligne ou non** ; s'il
+est en ligne, la reconnexion complète démarre aussitôt (`getUser` → chargement complet → récupération
+incrémentale → résolution du lot), sinon au retour du réseau. Le lot n'est donc plus résolu au début
+de l'écriture suivante sans vérification de session. Inchangés : mécanisme serveur V4.3
+(`apply_changeset`, `resolve_changeset`), migrations, schéma, Auth, RLS ; lot toujours conservé en
+mémoire et jamais renvoyé (F) ; les autres écritures sans traitement d'erreur (tableau ci-dessous)
+ne sont pas corrigées. Tests : +4 dans `cloudConnectivity.test.ts` (voir « Tests applicatifs »).
+Navigateur (Chromium, pile locale, banc dont l'instrumentation découpe le journal en **fenêtres de
+reconnexion** ouvertes chacune par `GET /auth/v1/user`, avec l'identifiant de lot lu dans chaque
+requête) : dans la fenêtre qui résout le lot, ordre strict `getUser` → `pull` → lectures des 18
+tables → `pull` → `resolve`, un seul `resolve` et un seul lot ; les reconnexions ultérieures sans
+lot en attente (coupure puis retour) rechargent sans résolution ni envoi. Scénarios : A — lot
+appliqué, réponse perdue (version +1 une seule fois ; rejeu explicite → « replayed ») ; B — lot non
+appliqué (« abandonné » ; rejeu explicite refusé, 409 `changeset_abandoned`) ; C — session révoquée
+pendant l'attente de `getUser` (déconnexion locale, **aucun** chargement, pull ni `resolve` ; après
+reconnexion de l'utilisateur, rien rejoué ; constat P56 : PostgREST acceptait encore le jeton
+révoqué) ; D — service injoignable avec navigateur « en ligne » (bandeau « Service injoignable »,
+« Réessayer » en échec propre, puis résolution au retour du réseau, une seule application). Toute
+écriture tentée pendant la reconnexion (avant la vérification, pendant la résolution) ou pendant
+l'indisponibilité est refusée, sans lot envoyé, serveur et cache inchangés ; l'écriture suivant les
+résolutions n'envoie qu'un **nouveau** lot. Limites du banc : Chromium seulement ; pannes simulées
+par interception (pas de vraie coupure TCP/DNS) ; `navigator.onLine` piloté par le banc ; blocages
+de `getUser` et `resolve` de quelques secondes (dépassement du délai de 15 s couvert par les tests
+unitaires seulement) ; révocation par `logout` global sur la pile **locale** ; rejeux faits hors
+application (preuve de l'idempotence serveur) ; un compte fictif local par campagne.
+
+**Autres écritures sans traitement explicite des erreurs : huit appels (défauts connus, antérieurs
+à V4.4, non corrigés, à traiter dans une mission distincte).** *État ultérieur : sept corrigés par
+l'assainissement des réserves ; `removeAttachment` transféré à V5.3 (voir « Assainissement des
+réserves »). Constat d'origine conservé ci-dessous.* Même construction que les anciens boutons « Mode
+confidentialité » et « Thème » : la promesse de `repo.<méthode>(...)` n'est pas traitée. Hors ligne,
+le refus reste signalé par le filet global `OfflineWriteNotifier` ; une issue inconnue (ou tout autre
+échec) produit une erreur JavaScript non interceptée, sans message :
+
+| Emplacement | Écriture |
+|---|---|
+| `src/pages/Settings.tsx:205` | `updateSettings` (choix de la langue) |
+| `src/pages/Settings.tsx:382` | `updateCategory` (réactivation d'une catégorie) |
+| `src/pages/Settings.tsx:467` | `deleteRate` (suppression d'un taux de change) |
+| `src/pages/NetWorth.tsx:204` | `deleteValuation` (suppression d'une évaluation) |
+| `src/features/transactions/TransactionForm.tsx:468` | `removeAttachment` (retrait d'une pièce jointe ; succès seul traité) |
+| `src/components/layout/AppShell.tsx:127, 140, 148` | `setNotificationState` (tout marquer lu, marquer lu, masquer) |
+
+**Navigateurs non qualifiés.** La qualification en navigateur réel a été faite avec **Chromium
+seulement** (Playwright 1.65.1). **Firefox et Safari (WebKit) ne sont pas qualifiés** : IndexedDB,
+`navigator.storage.persist()`, événements `online` / `offline` et éviction du stockage n'y ont pas été
+vérifiés. Le bouton « Thème » étant masqué sous 640 px, sa vérification navigateur a été faite en
+largeur de bureau.
+
+**Réserves maintenues — préparation de la clôture (06/12/2026).** *Liste historique, état avant
+l'assainissement ; état actuel de chaque réserve : « Assainissement des réserves » ci-dessous.*
+Liste exhaustive, établie après la correction R5 ; elle reprend toutes les réserves de la revue finale (aucune retirée, aucune déclarée
+résolue) et les classe. **Toutes sont non bloquantes pour la clôture de V4.4** ; aucune n'est levée.
+1. **R9 du cadrage V4.0 — parcours V3.7 non relancé sur NEXORA-DEV** alors que V4.4 modifie
+   `CloudApp` et `useCloudSession`. Volet local satisfait (`CloudBoot.test.ts` et tests V3 réussis).
+   **Arbitrage du 06/12/2026 : report accepté** à une qualification ultérieure ; aucun accès à DEV
+   ni test sur DEV en V4.4. Réserve **non résolue**, non bloquante pour la clôture.
+2. **Service worker absent** : un démarrage à froid d'un vrai navigateur sans réseau ne peut pas
+   charger l'application (voir « Limites et réserves ») ; l'ajouter sort du périmètre V4.4 (évolution
+   à arbitrer).
+3. **Démarrage hors ligne avec jeton d'accès expiré** : ~26 s, dont ~10 s d'écran « le service ne
+   répond pas » (nouvelles tentatives du SDK pendant `initialize()`) ; le raccourcir toucherait l'ordre
+   de démarrage V3.7 (évolution à arbitrer).
+4. **Firefox et Safari (WebKit) non qualifiés** : qualification navigateur faite avec Chromium seul.
+5. **Huit écritures sans traitement explicite des erreurs** (tableau ci-dessus) : défauts connus, à
+   traiter dans une mission distincte.
+6. **Lot à l'issue inconnue oublié au rechargement de page** (risque R5 du cadrage V4.0, décision F :
+   lot en mémoire seulement) : s'il avait été appliqué, le chargement complet le montre ; si
+   l'utilisateur ressaisit l'opération avant ce chargement, un **doublon métier** est possible (nouvel
+   identifiant de lot). Risque résiduel accepté par le cadrage ; **non testé** en V4.4.
+7. **P56** : PostgREST accepte un jeton d'accès révoqué jusqu'à son expiration (constaté de nouveau
+   sur la pile locale, scénario C de la correction R5 ; la correction empêche l'application d'en
+   profiter pour résoudre un lot).
+8. **C0** : un jeton de rafraîchissement déjà copié n'est pas révoqué par une déconnexion hors ligne
+   (limite acceptée par la décision C0).
+9. **Horloge locale** : contrôle de cohérence, pas une barrière de sécurité.
+10. **Stockage** : cache IndexedDB en clair ; persistance non garantie (éviction possible, notamment
+    par Safari après 7 jours sans visite) ; la consultation hors ligne est alors refusée proprement.
+11. **Renouvellements de jeton** que le SDK peut tenter hors ligne (appels Auth, sans données).
+12. **Traductions** des 10 nouveaux messages non relues par des locuteurs natifs.
+13. **Pièces jointes, restauration et démo** indisponibles en mode Cloud (V5).
+14. **Limites du banc navigateur** : coquille servie depuis le disque ; pannes simulées par
+    interception (pas de vraie coupure TCP/DNS) ; `navigator.onLine` piloté par le banc ; blocages de
+    `getUser` et `resolve` de quelques secondes ; comptes fictifs sur la pile locale.
+
+### Assainissement des réserves V4.4 (06/12/2026)
+
+Chacune des 14 réserves ci-dessus a été examinée : origine, impact réel, périmètre au regard du plan
+directeur V1 (ligne V4.4 : lecture depuis le cache, écritures refusées avec un message clair, lot en
+attente résolu au retour du réseau, indicateur d'état ; décisions V4.0 A à F). Travail **local
+uniquement** : aucun accès à DEV ni à PROD ; aucune modification de Supabase, du schéma, des
+migrations, d'Auth, de la RLS ou des fonctions SQL ; décisions V4.0 et plan directeur inchangés ;
+aucun contrôle existant supprimé ; V4.5 non commencée.
+
+**A. Corrigées en V4.4** (relevaient directement du périmètre V4.4).
+
+| Réserve | Origine et impact | Correction | Vérification |
+|---|---|---|---|
+| 2 — Service worker absent | Décision V4.0 A (démarrage hors ligne) **non tenue** dans un vrai navigateur : sans réseau, l'application elle-même ne se chargeait pas ; le contrôle d'accès hors ligne n'était jamais atteint hors du banc | Coquille hors ligne (voir « Architecture ») : builds **Cloud** seulement, même origine, réseau d'abord pour les navigations, aucune requête d'API interceptée, aucune donnée d'utilisateur dans le cache | `appShellWorker.test.ts` (5) ; démarrage à froid réel, Chromium, serveur arrêté et navigateur hors ligne : **10 / 10** |
+| 3 (partie) — Écran « le service ne répond pas » au démarrage hors ligne | Message trompeur pendant ~10 s à chaque démarrage hors ligne avec jeton expiré (cas courant), alors que le démarrage aboutit | Navigateur hors ligne : écran d'attente maintenu jusqu'à 45 s ; en ligne, inchangé (15 s). Ordre V3.7 inchangé, une seule initialisation | `CloudBoot.test.ts` (+2 : aucun écran d'erreur à 16 s et 30 s, routeur monté après la fin de l'initialisation ; initialisation bloquée → écran d'erreur à 46 s) |
+| 5 — Écritures sans traitement des erreurs (7 sur 8) | Défaut antérieur à V4.4, mais rendu **atteignable par V4.4** (refus hors ligne, issue inconnue R5) : erreur JavaScript non interceptée, sans message ; la langue changeait même si l'enregistrement échouait | Même traitement que les boutons « Mode confidentialité » et « Thème » (message traduit, aucun réessai, aucune file) | `CloudOffline.test.ts` (+8 : issue inconnue → « non confirmée », une seule application, aucun rejet non intercepté ; langue inchangée ; langue hors ligne en session → message unique, aucun lot). Mutation (les 7 traitements retirés ensemble) : les **8 tests ciblés en échec** (10 en tout, les 2 tests de rechargement R5 aussi) |
+| 6 — Lot à l'issue inconnue oublié au rechargement | Risque R5 du cadrage, **non testé** jusque-là. Le comportement relève de la décision F (lot en mémoire seulement) et n'est pas modifié | Aucune modification de code (décision F) : risque désormais **testé** | `CloudOffline.test.ts` (+2) : lot appliqué, réponse perdue, rechargement → données présentes, aucun envoi ni résolution ; lot perdu avant le serveur → rien appliqué, rien renvoyé, l'écriture suivante a un **nouvel** identifiant. Le doublon métier par ressaisie reste le risque résiduel **accepté** par F |
+
+**B. Transférées à une phase ultérieure** (ne relèvent pas de V4.4 ; traçabilité conservée).
+
+| Réserve | Phase | Justification |
+|---|---|---|
+| 1 — R9 : parcours V3.7 non relancé sur NEXORA-DEV | Prochaine qualification sur NEXORA-DEV, à la clôture de la phase V4 (après V4.5), **sur autorisation d'accès** | Arbitrage du 06/12/2026 (report accepté). **Non résolue** ; volet local satisfait (`CloudBoot.test.ts`, tests V3). Hors du travail local de V4.4 |
+| 4 — Firefox et Safari (WebKit) non qualifiés | **V6.3** (tests de bout en bout complets : multi-appareils dont un vrai mobile, hors ligne) | Le plan directeur place la matrice navigateurs et appareils en V6.3 ; V4.4 est qualifiée dans Chromium, comme les phases précédentes |
+| 5 (partie) — `removeAttachment` (`TransactionForm.tsx:468`) | **V5.3** (pièces jointes) | Écriture des pièces jointes, **inatteignable en mode Cloud** (écran masqué jusqu'à V5, décision V3.5) ; à traiter avec le branchement des pièces jointes |
+| 7 — P56 : jeton d'accès révoqué accepté par PostgREST | Point **P56** du registre (sécurité du compte V4.5, puis qualification de sécurité **V6.2**) | Comportement de Supabase, pas de V4.4 ; la correction R5 empêche déjà l'application d'en profiter pour résoudre un lot |
+| 12 — Traductions non relues | Point **P61** du registre (**V6** ; relecture des 24 langues en V6.3) | Même nature que P41, P48, P61 ; aucun défaut fonctionnel |
+| 13 — Pièces jointes, restauration, démo indisponibles en Cloud | **V5** (V5.1 restauration, V5.3 pièces jointes) | Désactivation prévue par le plan directeur (V3.5) « jusqu'à V5 » ; ce n'est pas un défaut de V4.4 |
+| 14 — Limites du banc (pannes simulées, `navigator.onLine` piloté, comptes fictifs locaux) | **V6.3** (hors ligne sur vrais appareils et vrais réseaux) | Limites de méthode d'une qualification locale. Atténuée : la coquille n'est plus servie depuis le disque dans le nouveau banc de démarrage à froid (vrai serveur HTTP, vraie coupure) |
+
+**C. Limites acceptées par les décisions V4.0** (ce ne sont pas des problèmes V4.4 non résolus ;
+conservées pour information).
+- 8 — C0 : un jeton de rafraîchissement déjà copié n'est pas révoqué par une déconnexion hors ligne
+  (décision E / C0).
+- 9 — Horloge locale : contrôle de cohérence, pas une barrière de sécurité (décision A : recul
+  ≤ 5 min).
+- 10 — Cache IndexedDB en clair, persistance non garantie (décision B ; information affichée en cas
+  de refus, consultation refusée proprement si le cache est évincé).
+- 11 — Renouvellements de jeton tentés par le SDK hors ligne : appels Auth sans données
+  (SDK figé, décision B).
+
+**D. Restent réellement ouvertes.**
+- ~~3 (partie) — Durée du démarrage hors ligne avec jeton d'accès expiré : ~26 s~~ — **corrigé** le
+  06/12/2026 sans modifier la décision B (voir « Démarrage hors ligne immédiat » ci-dessous).
+  Constat d'origine conservé : 25,7 s mesurées après l'assainissement, dues aux nouvelles tentatives
+  de renouvellement du SDK 2.119.0 pendant `initialize()`.
+- 1 — R9 reste **non résolue** tant que la qualification sur NEXORA-DEV n'a pas eu lieu (voir B).
+  *Mise à jour du 06/12/2026 : levée pour V4.4, à rejouer après V4.5 (« Qualification R9 sur NEXORA-DEV — exécution »).*
+
+**Bilan.** Sur 14 réserves : 4 corrigées ou testées (2, 5 pour 7 écritures sur 8, 6, et l'écran
+trompeur de 3) ; 7 transférées avec leur phase (1, 4, `removeAttachment`, 7, 12, 13, 14) ; 4 limites
+acceptées par V4.0 (8 à 11) ; ouvertes : la durée de 3, et R9 jusqu'à sa qualification sur DEV.
+*Mise à jour du 06/12/2026 : la durée de 3 est corrigée (démarrage hors ligne immédiat) ; seule R9
+reste ouverte. Classement définitif : « Consolidation finale » ci-dessous.*
+
+### Démarrage hors ligne immédiat (06/12/2026)
+
+**Analyse (code du SDK 2.119.0 installé).** Avec un jeton d'accès expiré, `initialize()` appelle
+`_recoverAndRefresh` → `_callRefreshToken` → `_refreshAccessToken`, qui réessaie avec un recul
+exponentiel (200, 400, 800 ms…) tant que la tentative suivante tient dans
+`AUTO_REFRESH_TICK_DURATION_MS` (30 s) : ~25 s hors ligne. Tout appel au SDK (`getUser`, `signOut`,
+session initiale d'`onAuthStateChange`) attend cette fin. La lenteur ne venait donc pas d'un
+contrôle de NEXORA mais de l'**attente** de cette initialisation par `CloudBoot` (ordre V3.7),
+alors que la décision d'accès hors ligne (A1-b) ne dépend que du stockage du SDK, de
+l'enregistrement d'accès et du cache, lisibles sans le SDK.
+
+**Solution (aucune décision antérieure modifiée).** Dissocier le démarrage de l'initialisation
+distante **seulement** quand rien ne peut être obtenu du service :
+1. Conditions cumulatives : adresse **déjà propre** (sans retour de lien et que le nettoyage V3.7
+   ne modifierait pas — condition resserrée par la revue ciblée ; version initiale : « sans retour
+   de lien »), session du SDK stockée, absence de réseau **constatée**. Le constat se fait par `navigator.onLine === false`, ou par une requête de
+   joignabilité sans identifiant qui échoue (voir « Architecture »). Une réponse quelconque ou un
+   délai ne vaut jamais constat.
+2. `CloudBoot` monte alors la barrière ; celle-ci prend **la décision d'accès hors ligne existante**
+   (`offline.evaluate`), inchangée : mêmes contrôles d'utilisateur, de fenêtre de 7 jours, d'horloge,
+   de cache et de marqueur. La consultation reste en lecture seule (`openOfflineWorkspace` : ni
+   `HttpTransport`, ni `CloudRepository`, ni écriture).
+3. Le SDK poursuit son initialisation sans intervention. Aucune authentification n'est simulée ;
+   NEXORA ne lit ni ne modifie aucun jeton. Le retour du réseau suit le chemin existant :
+   renouvellement par le SDK ou événement `online`, puis vérification complète `getUser` →
+   chargement complet → récupération incrémentale.
+
+**Conformité.**
+- **Décision B** (SDK figé) : aucune modification du SDK, de sa version ni de ses options.
+- **V3.7** : voir « Revue ciblée : démarrage anticipé et ordre V3.7 » ci-dessous. Cette revue a
+  resserré la condition (adresse déjà propre) et ajouté une garde (la décision anticipée ne
+  devance jamais une vérification en cours).
+- **A1 / A1-b / C0 / D** : même décision d'accès, même ordre de reconnexion. La déconnexion hors
+  ligne reste celle du SDK (C0) ; une vérification aboutie l'emporte toujours.
+- **Mélange de comptes** : la décision rattache déjà session, enregistrement et cache au même
+  utilisateur. Une session initiale d'un **autre** utilisateur relance la vérification complète.
+
+**Tests (75 fichiers, 2 071 / 2 071 — code d'avant la revue ciblée V3.7 ; code final : 2 079).**
+- `networkCheck.test.ts` (4) : requête sans en-tête ni corps ; seul un échec réseau vaut constat ;
+  pas de requête si plus nécessaire ; constat partagé.
+- `CloudBoot.test.ts` (+4) : barrière montée avant la fin de l'initialisation, sans remontage, sans
+  écran d'erreur à 46 s, une seule initialisation ; `?code=` → aucun démarrage anticipé, routeur
+  après l'échange ; constat absent ou tardif → V3.7 inchangé.
+- `CloudOffline.test.ts` (+6, vrai SDK 2.119.0 avec `autoRefreshToken`, jeton expiré, simulateur
+  complété par `POST /auth/v1/token`) :
+  - consultation seule en moins de 2 s, initialisation encore en cours, seules des tentatives de
+    renouvellement ; retour du réseau → renouvellement, `getUser`, chargement, espace en ligne ;
+  - refus immédiat ;
+  - constat par requête de joignabilité (une seule requête) ;
+  - jeton non expiré : une seule décision, aucune boucle ;
+  - en ligne : aucune requête de joignabilité ;
+  - renouvellement abouti sans événement `online` → vérification complète.
+- `CloudApp.test.ts` (+2) : session initiale reçue après la décision. Même utilisateur → aucune
+  nouvelle vérification ; autre utilisateur → vérification complète.
+- **Mutations : 5 / 5 détectées** (la 3ᵉ ne l'était pas au premier lot : test `CloudApp.test.ts`
+  ajouté, puis mutation rejouée et détectée ; sorties dans `consolidation/`) :
+  - décision immédiate retirée de la barrière ;
+  - garde du retour de lien retirée ;
+  - session initiale du même utilisateur non ignorée ;
+  - démarrage anticipé retiré de `CloudBoot` ;
+  - écran d'erreur du délai réaffiché malgré le démarrage anticipé.
+
+**Navigateur réel (Chromium, pile Supabase locale, comptes fictifs locaux).** Build du code
+**d'avant la revue ciblée V3.7** (module `CloudApp-DghpVyIW.js`) ; non rejoué sur le code final.
+
+Nouveau banc `v44-demarrage-immediat.cjs` : **13 PASS / 0 FAIL**. Le jeton est expiré via
+`expires_at` de la session du SDK, sans horloge simulée.
+- **A. Navigateur hors ligne** :
+  - consultation seule en **0,3 s** (avant : ~26 s) ;
+  - seules requêtes : `POST /auth/v1/token`, les tentatives du SDK ;
+  - aucun écran « le service ne répond pas » ;
+  - après les ~30 s du SDK, espace conservé sans erreur.
+- **B. Navigateur « en ligne », service injoignable** : **1,8 s**, avec une seule requête
+  `GET /auth/v1/health`.
+- **C. Refus (vérification > 7 jours)** : 0,3 s.
+- **D. Retour du réseau pendant les tentatives du SDK** : renouvellement réussi, puis `getUser`,
+  puis chargement ; espace en ligne en 0,8 s.
+- **E. Déconnexion pendant les tentatives du SDK** : C0 exact, session et enregistrement supprimés,
+  après **25,3 s**.
+- **F. En ligne avec jeton expiré** : inchangé (0,6 s), aucune requête de joignabilité.
+- Aucune erreur JavaScript non interceptée.
+
+Non-régressions :
+- campagne complète **64 PASS / 0 FAIL**, items 1 bis et 2 désormais en **0,3 s** ;
+- démarrage à froid réel (coquille hors ligne) **10 / 10**.
+
+**Taille.**
+- Module Cloud : 312,44 → 314,16 kB (85,21 → 85,85 kB compressé) ; après la revue ciblée
+  V3.7 : 314,31 kB (85,89 kB compressé).
+- Module principal inchangé (407,25 kB).
+- Build local : aucun `sw.js`, aucun code hors ligne chargé.
+
+**Limites restantes (constatées, non masquées).**
+- Une déconnexion demandée **pendant** les ~25 s de nouvelles tentatives du SDK attend leur fin :
+  c'est le SDK qui supprime la session (C0) ; l'attente est bornée à 45 s. Y remédier exigerait de
+  supprimer la session hors du SDK, contraire à la décision C0 : **non fait**.
+- Navigateur « en ligne » mais service injoignable : ~1,8 s (délai de 1,5 s avant la requête de
+  joignabilité, pour ne pas en envoyer lors d'un démarrage en ligne normal). Une requête qui ne
+  répond pas dans les 3 s ne conclut rien : le démarrage attend alors le SDK, comme avant.
+- Comme pour le reste de V4.4 : Chromium seulement (Firefox et Safari en V6.3).
+
+### Revue ciblée : démarrage anticipé et ordre V3.7 (06/12/2026)
+
+**Garanties de V3.7** (correction P47, plan directeur V3.2 : « échange du code PKCE avant le rendu
+du HashRouter ») :
+- G1 — tout échange d'URL par le SDK (code PKCE, jetons ou erreur du flux implicite) est **terminé**
+  avant le montage du routeur ;
+- G2 — l'adresse est **nettoyée** avant le routeur (`code`, `error*`, fragment hors route → `#/`) :
+  le routeur n'interprète jamais un paramètre d'authentification ;
+- G3 — le message de retour de lien est transmis à l'écran de connexion ;
+- G4 — aucune route sans décision de la barrière de session (un seul point de contrôle).
+
+**Ordre initial** (toujours appliqué hors du cas ci-dessous) :
+1. lecture de l'adresse ;
+2. `auth.initialize()` attendue ;
+3. nettoyage de l'adresse ;
+4. `HashRouter`, puis `CloudGate` ;
+5. abonnement (session initiale), `getUser`, chargement, puis espace en ligne. Variante : décision
+   hors ligne, puis espace hors ligne.
+
+**Ordre anticipé** (seulement si l'adresse est déjà propre, une session du SDK est stockée et
+l'absence de réseau est constatée) :
+1. lecture de l'adresse ;
+2. `auth.initialize()` lancée ;
+3. constat de l'absence de réseau ;
+4. `HashRouter`, puis `CloudGate` ;
+5. abonnement, sans session émise par le SDK avant la fin de l'initialisation ;
+6. décision d'accès hors ligne existante, puis espace hors ligne ou écran de refus ;
+7. fin de l'initialisation : nettoyage sans effet (adresse déjà propre), aucun remontage.
+
+**Constats de la revue (code du SDK 2.119.0 installé).**
+- **Écart 1, corrigé.** La condition initiale (`readAuthCallback(...).kind === 'none'`) ne couvrait
+  pas tout ce que V3.7 nettoie. Un fragment hors route (`#foo`) passait, et surtout `#code=…` :
+  `parseParametersFromURL` du SDK lit aussi le fragment, et `_isPKCECallback` y trouve `code`. Le
+  routeur pouvait alors voir une adresse non nettoyée, et le nettoyage avait lieu après son montage.
+  - Correction : `isPristineHref`, qui exige aucun retour de lien **et** un nettoyage V3.7 sans
+    effet ; contrôlée au lancement et au moment du montage.
+  - Conséquence : dans le cas anticipé, le routeur voit exactement l'adresse que V3.7 lui aurait
+    donnée, et le SDK n'a aucun échange d'URL à faire.
+- **Écart 2, corrigé** (garantie V4.4 « une session refusée n'ouvre jamais l'accès hors ligne »). Si
+  la session initiale arrivait pendant l'évaluation anticipée, la décision hors ligne pouvait
+  devancer la vérification `getUser` en cours.
+  - Effet possible : affichage transitoire du cache si le constat « pas de réseau » était faux et la
+    session refusée.
+  - Correction : la décision anticipée est abandonnée dès qu'une vérification a commencé ; cette
+    vérification décide seule.
+- **Course examinée, sans risque.** Avec un jeton non expiré, `_recoverAndRefresh` émet `SIGNED_IN`
+  pendant l'initialisation. Cet événement est mis en file, puis distribué aux abonnés présents à la
+  fin. La barrière, montée plus tôt, le reçoit alors qu'elle ne le recevait pas avant.
+  - Effet : une seule nouvelle vérification, puis de nouveau hors ligne, sans boucle (test).
+  - Coût : un remontage de l'espace hors ligne ; aucune donnée ni route supplémentaire.
+
+**Scénarios.**
+
+| Scénario | Résultat |
+|---|---|
+| PKCE `?code=` (retour de lien) | Aucun démarrage anticipé ; ordre V3.7 intact ; code retiré avant le routeur (test existant + test ciblé) |
+| `#code=`, jetons ou erreur dans le fragment, erreur dans la requête | Aucun démarrage anticipé ; routeur après la fin, adresse nettoyée (4 tests ciblés) |
+| Retour OAuth | NEXORA n'utilise pas de fournisseur OAuth ; un retour se ferait par `?code=` ou `error*` : exclu comme ci-dessus |
+| Session existante, jeton valide, réseau présent | Initialisation rapide : le constat n'est plus nécessaire (`stillNeeded`) ; aucune requête de joignabilité ; ordre V3.7 (tests, banc F) |
+| Session existante, jeton valide, réseau absent | Même décision qu'avant ; une seule décision, aucune boucle (tests) |
+| Session expirée, réseau absent | Démarrage anticipé ; décision d'accès inchangée (banc A, C) |
+| Session expirée, réseau présent | Renouvellement par le SDK puis ordre V3.7 normal (banc F) |
+| Changement de compte | Session initiale ou `SIGNED_IN` d'un autre utilisateur → vérification complète ; `SIGNED_OUT` → session terminée, cache supprimé (chemin existant) |
+| Initialisation différée ou bloquée | Pas d'écran de délai après le montage anticipé ; fin tardive sans remontage ; retour du réseau pendant l'initialisation → reprise normale (tests, banc D) |
+
+**Accès protégé avant les conditions requises : aucun.**
+- Le routeur ne contient que `CloudGate`. Tant qu'elle n'a pas décidé, elle n'affiche que l'écran
+  d'attente.
+- Elle ne rend une route que dans deux cas :
+  - `signedIn` vérifié par `getUser` **et** chargement réussi ;
+  - `offline`, accordé par la même décision A1 que l'ordre initial.
+- L'écran de connexion n'apparaît qu'après la fin de l'initialisation.
+- Aucun `HttpTransport` ni `CloudRepository` hors ligne ; le cache n'est lu qu'après la décision.
+
+**Courses.**
+- `CloudBoot` : le montage anticipé et la fin de l'initialisation produisent le même arbre, sans
+  remontage. Le délai n'affiche plus d'erreur après un montage anticipé.
+- Mode strict de React : un effet rejoué ignore les résultats de l'effet précédent (`active`) ;
+  l'initialisation du SDK n'est jamais lancée deux fois.
+- `useCloudSession` :
+  - le SDK n'émet aucun événement avant la fin de son initialisation ;
+  - la décision anticipée exige l'état `checking` sans vérification en cours, au lancement comme au
+    moment de décider (écart 2) ;
+  - une vérification aboutie l'emporte toujours.
+- Initialisation Auth : sans retour de lien, le SDK ne modifie pas l'adresse ; le routeur et le SDK
+  ne se disputent donc pas l'URL.
+
+**Verdict : optimisation conditionnelle qui préserve G1 à G4, après les deux corrections.** Ce n'est
+pas une dérogation : V3.7 impose d'attendre la fin de l'échange **pour qu'aucune route ne voie une
+adresse non échangée ou non nettoyée**. Dans le cas anticipé, il n'y a rien à échanger ni à
+nettoyer, ce qui est vérifié par l'identité « nettoyage V3.7 = adresse ». Le seul effet de l'ordre
+qui subsiste : la barrière reçoit les événements émis pendant l'initialisation (un `SIGNED_IN`) ;
+il est borné et testé.
+
+**Tests ciblés ajoutés** (aucune nouvelle campagne navigateur) :
+- `CloudBoot.test.ts` +6 : 4 adresses que V3.7 nettoierait ; route conservée vue telle quelle ;
+  `isPristineHref`.
+- `CloudApp.test.ts` +2 : `SIGNED_IN` du même utilisateur, une seule nouvelle vérification ;
+  décision anticipée pendant une vérification qui sera refusée, jamais d'espace hors ligne.
+- Mutations : garde d'adresse retirée → 2 tests en échec ; garde de vérification retirée → 1 test
+  en échec.
+
+**Contrôle** : `npm run check` **2 079 / 2 079**, typage et build réussis.
+
+**Campagnes navigateur antérieures** (`run11` 13 / 0, `run12` 64 / 0, `run13` 10 / 0) : non
+relancées. Les adresses qu'elles utilisent sont propres (`http://localhost:418x/`), donc le
+resserrement ne modifie pas les chemins qu'elles exercent. C'est une déduction, non une nouvelle
+mesure.
+
+**Preuves (hors dépôt, `/workspaces/nexora-n2/v4-4/`).** Résultats de mutations archivés
+(`resultats/mutations-v44.txt` : sorties réelles recopiées du journal de session, M1–M21, reprises
+comprises ; `scripts/mutations-v44-campagne1.py`) ; contrôle de la revue
+(`resultats/check-revue.txt`) ; manifeste `SHA256SUMS` régénéré et vérifié. Correction R5 : preuves
+de la copie isolée recopiées sans modification dans `analyse-r5/qualification-navigateur/` (banc,
+différence d'instrumentation, deux campagnes 64 / 0, contrôle et tests de la copie, limites ; propre
+manifeste vérifié) ; dépôt principal : `resultats/tests-r5-principal.txt`,
+`resultats/check-r5-principal.txt`, `resultats/non-regressions-r5-principal.txt`,
+`resultats/run8-r5-principal.txt` (64 / 0) et son JSON, `resultats/build-r5-principal.log`. Le
+dossier `build-local/` des preuves contient le build **antérieur à la correction R5** (qualifié par
+`run7-theme.txt`, 47 / 0) ; le build final n'y est pas enregistré, il est identifiable par les noms de
+fichiers à empreinte listés dans `resultats/build-r5-principal.log`. Assainissement des réserves :
+dossier distinct `assainissement/` avec **son propre manifeste** (7 fichiers, vérifié). Il contient
+le contrôle complet `check-assainissement.txt`, les campagnes `run9-demarrage-froid.txt` (10 / 0) et
+`run10-assainissement.txt` (64 / 0) avec son JSON, le journal du build Cloud
+`build-assainissement.log` et les deux scripts du banc. Le manifeste principal et les preuves
+existantes ne sont pas modifiés ; le nouveau build n'est pas enregistré. Démarrage hors ligne immédiat : dossier
+distinct `demarrage-immediat/` avec **son propre manifeste**. Il contient le contrôle complet, les
+campagnes `run11` (13 / 0), `run12` (64 / 0), `run13` (10 / 0), le journal du build Cloud et le
+nouveau banc. Aucune autre preuve n'est modifiée et le build n'est pas enregistré. *Ajout de la
+revue ciblée V3.7 : `resultats/check-revue-v37.txt` (2 079 / 2 079) placé dans ce dossier, dont le
+manifeste a été régénéré (8 fichiers) ; les 7 fichiers déjà présents sont inchangés.*
+
+### Consolidation finale V4.4 (06/12/2026)
+
+Relecture complète du dossier V4.4, sans nouveau développement ni nouvelle campagne : aucun accès à
+DEV ni à PROD, aucune modification de Supabase, aucun commit. Les sous-sections précédentes sont
+conservées comme historique ; en cas d'écart, **cette sous-section fait foi**.
+
+**Chronologie des contrôles.** Chaque ligne qualifie l'état du code indiqué, et seulement celui-ci.
+
+| État du code | Contrôles applicatifs | Navigateur (Chromium, pile locale) | Module Cloud |
+|---|---|---|---|
+| Revue finale (avant correction R5) | `check-revue.txt` : 2 034 / 2 034 ; 21 mutations | `run7-theme` 47 / 0 | build de `build-local/` (preuves) |
+| Correction R5 | `check-r5-principal.txt` : 2 038 / 2 038 ; 4 tests en échec sur le code d'avant | `run8` 64 / 0 | `CloudApp-uzZiYGxN`, 312,04 kB |
+| Assainissement des réserves | `check-assainissement.txt` : 2 055 / 2 055 ; 1 mutation (10 tests en échec) | `run10` 64 / 0 ; `run9` démarrage à froid 10 / 0 | `CloudApp-CindRq59`, 312,44 kB |
+| Démarrage hors ligne immédiat | `check-demarrage-immediat.txt` : 2 071 / 2 071 ; 5 mutations | `run11` 13 / 0 ; `run12` 64 / 0 ; `run13` 10 / 0 | `CloudApp-DghpVyIW`, 314,16 kB |
+| Après la revue ciblée V3.7 (code final à la date de la consolidation) | `check-revue-v37.txt` : **75 fichiers, 2 079 / 2 079**, typage et build ; 2 mutations | aucune à la consolidation ; ensuite `run14` 13 / 0, `run15` 10 / 0, `run16` 64 / 0 et nouveau banc : **1 défaut produit révélé** | build de `npm run check` : `CloudApp-8Wu26GWz`, 314,31 kB ; build Cloud du banc : `CloudApp-BOkbYSma`, 314,31 kB |
+| **Code final** (correction de la qualification finale) | typage ; suites `src/features/auth` et `src/data/cloud` : **29 fichiers, 634 / 634** ; test ajouté échoue sans la correction ; `npm run check` complet **non relancé** | `run17` 13 / 0, `run18` 10 / 0, `run19` 64 / 0, `run20` 44 / 0, `run21` **50 / 0** | build Cloud `CloudApp-B69f0210`, 314,48 kB |
+
+Faits : le code final n'a été contrôlé que par `npm run check`, les tests ciblés et deux mutations.
+Déduction (non mesurée) : les campagnes `run11` à `run13` restent représentatives, car elles
+n'utilisent que des adresses propres (`http://localhost:418x/`), que les deux corrections de la
+revue ne modifient pas ; la seconde correction n'agit que si une vérification `getUser` est en
+cours, cas couvert par un test applicatif seulement. Les 21 mutations de la campagne initiale n'ont
+pas été rejouées sur les codes ultérieurs.
+
+**Mutations : 29, toutes détectées** (30 avec le retrait de la correction de la qualification finale, détecté par le test ajouté). 21 (campagne initiale, code de la revue et de la correction
+R5), 1 (assainissement : les 7 traitements d'erreur retirés ensemble), 5 (démarrage immédiat ; la
+3ᵉ, d'abord non détectée, l'a été après l'ajout d'un test), 2 (revue V3.7 : garde d'adresse propre,
+garde de vérification en cours). Le test de la correction R5 sur le code d'avant (4 / 4 en échec)
+n'est pas compté comme mutation.
+
+**Classement définitif des 14 réserves.**
+
+| Catégorie | Réserves | Preuve ou destination |
+|---|---|---|
+| Corrigées ou couvertes par des tests | 2 (coquille hors ligne) ; 3 (écran trompeur **et** durée : 0,3 s / 1,8 s) ; 5 pour 7 écritures sur 8 ; 6 (lot oublié au rechargement : testé, comportement F inchangé) | `appShellWorker.test.ts`, `run9`/`run13` ; `CloudBoot.test.ts`, `run11` ; `CloudOffline.test.ts` |
+| Transférées | 4 → V6.3 ; 5 (`removeAttachment`) → V5.3 ; 7 (P56) → V4.5 puis V6.2 ; 12 (traductions) → P61, V6 ; 13 → V5 ; 14 → V6.3 | Registre et plan directeur V1 |
+| Limites acceptées par V4.0 | 8 (C0), 9 (horloge), 10 (stockage en clair, persistance), 11 (renouvellements du SDK) ; limite dérivée : déconnexion demandée pendant les ~25 s de tentatives du SDK, 25,3 s mesurées, bornée à 45 s (C0 et B) | Décisions A, B, C0, E |
+| **Ouverte** | **1 — R9** : parcours V3.7 non relancé sur NEXORA-DEV | Non résolue, non bloquante (arbitrage du 06/12/2026) ; à qualifier sur DEV, sur autorisation, avec les deux points du démarrage anticipé (adresses de retour de lien, vérification en cours) |
+
+R9 n'est ni levée ni transformée en blocage : le volet local est satisfait (`CloudBoot.test.ts`,
+28 tests dont 10 sur l'ordre V3.7 avec démarrage anticipé) ; le volet DEV reste à faire.
+
+*Mise à jour du 06/12/2026 : R9 est **levée pour V4.4** par la qualification sur NEXORA-DEV
+(43 / 43, relevés SQL 10 / 10), **à rejouer à la clôture de V4.5** ; voir « Qualification R9 sur NEXORA-DEV — exécution » et
+« Clôture V4.4 — bilan final ».*
+
+**Preuves (hors dépôt, `/workspaces/nexora-n2/v4-4/`).** Manifestes vérifiés le 06/12/2026, tous
+conformes : `SHA256SUMS` principal (66 fichiers), `analyse-r5/qualification-navigateur/` (18),
+`assainissement/` (7), `demarrage-immediat/` (8). Aucune preuve existante modifiée. Nouveau dossier
+`consolidation/` avec son propre manifeste : `mutations-apres-m21.txt` (sorties réelles recopiées du
+journal de session : test R5 sur le code d'avant, mutation de l'assainissement, M1 à M5 avec la
+reprise de M3, M6 et M7) et `inventaire-git.txt` (état relevé avant cette mise à jour du suivi). **Non couverts par un manifeste** :
+`build-local/` (build antérieur à la correction R5, voir ci-dessus) et `local/` (journaux des
+builds et du démarrage de la pile, fichiers d'environnement de la pile **locale**, dont ses clés et
+les identifiants du compte fictif local) : à ne pas diffuser, conservés sans modification. Comptes
+fictifs : créés sur la pile locale uniquement, aucun sur DEV ou PROD.
+
+**Inventaire Git** (HEAD `63e665b`, aucun commit V4.4). Tout l'écart avec HEAD relève de V4.4 :
+- 46 fichiers suivis modifiés (+2 075 / −92 lignes après cette consolidation, dont +703 pour
+  `docs/SUIVI_TECHNIQUE.md`) :
+  - Cloud : `CloudCacheDB.ts`, `CloudLoader.ts`, `CloudRepository.ts`, `CloudStorage.ts`,
+    `CloudSync.ts`, `auth.ts`, `cloudWorkspace.ts`, `CloudApp.tsx`, `useCloudData.ts`,
+    `useCloudSession.ts` ;
+  - écritures d'un clic : `AppShell.tsx`, `LanguageSelect.tsx`, `Toast.tsx`, `NetWorth.tsx`,
+    `Settings.tsx` ;
+  - build : `vite.config.ts` (coquille, builds Cloud seulement) ;
+  - tests et outils de test : `CloudLoader.test.ts`, `CloudApp.test.ts`, `CloudBoot.test.ts`,
+    `src/test/cloudBrowser.ts`, `src/test/postgrestSimulator.ts` ;
+  - traductions : les 24 fichiers `src/i18n/locales/*.ts`, chacun +10 lignes, les **mêmes 10 clés**
+    (`cloud.offline.write`, `cloud.status.*` ×6, `cloud.storage.notPersisted`,
+    `auth.signedOutOffline`, `auth.err.offlineRefused`), aucune suppression ;
+- 14 fichiers non suivis : `appShellWorker`, `networkCheck`, `offlineAccess`, `offlineWorkspace`,
+  `storagePersistence` (code et test chacun), `cloudConnectivity.test.ts`, `CloudOffline.test.ts`,
+  `CloudOfflineWiring.test.ts`, `CloudStatus.tsx` ;
+- ignorés par Git : `dist/` (build du dernier `npm run check`, temporaire, régénérable) ;
+  `supabase/.temp/` (marqueur de version de la CLI, écrit au démarrage de la pile locale) ;
+  `decision-lab-lot1.patch`, `scripts/decision-lab-reference/`, `src/domain/calc/__fixtures__/`,
+  `supabase/.branches/` : **antérieurs à V4.4** (octobre et novembre), hors périmètre ;
+- aucun fichier temporaire de V4.4 dans le dépôt (bancs et sorties dans le bac à sable de session
+  ou dans les preuves) ; aucune migration, aucun fichier `supabase/` suivi, aucune dépendance
+  modifiée.
+
+*Verdict ci-dessous remplacé par celui de « Qualification navigateur finale » (code corrigé, preuve mesurée).*
+
+**Verdict de clôture technique : V4.4 CLÔTURÉE SOUS RÉSERVE DE R9** (seule réserve ouverte, non
+bloquante). Le code final est contrôlé (2 079 / 2 079, 29 mutations détectées au fil des étapes) ;
+sa qualification navigateur repose sur les campagnes du build précédent, par déduction. Points à
+reprendre avant la mise en production : qualification R9 sur NEXORA-DEV, et une campagne
+navigateur du code final si une preuve mesurée est exigée.
+
+### Qualification navigateur finale du code V4.4 (06/12/2026)
+
+Qualification **mesurée** du code final, demandée pour ne plus déduire sa conformité des campagnes
+de builds antérieurs. Chromium (Playwright 1.65.1), pile Supabase **locale**, comptes fictifs créés
+sur la pile locale uniquement ; aucun accès à DEV ni à PROD, aucune modification de Supabase, du
+schéma, des migrations ou des dépendances ; aucun commit. R9 (NEXORA-DEV) reste une mission
+distincte, non traitée ici.
+
+**Code et build qualifiés.** HEAD `63e665b` + modifications V4.4 non commitées, **y compris la
+correction ci-dessous** ; empreinte sha256 du diff hors `docs/` : `abc70e04…3cc5f2` (empreinte de
+chaque fichier dans `build/code-final.txt`, vérifiée identique au code présent à la fin de la
+qualification). Build Cloud (procédure des campagnes précédentes : `VITE_DATA_BACKEND=supabase`,
+pile locale) : module **`CloudApp-B69f0210.js`** (314,48 kB, 85,93 kB compressé ; sha256
+`289a7cf8…5d9e28`), `sw.js` 4,02 kB, 85 fichiers. Le chargement de ce module est vérifié dans les
+pages des bancs `run20` et `run21` ; `run17` à `run19` servent le même répertoire de build.
+
+**Défaut produit révélé, corrigé (périmètre V4.4, aucune décision modifiée).**
+- Constat (premier passage du nouveau banc, build `CloudApp-BOkbYSma.js`, puis diagnostic dédié) :
+  jeton expiré, session **révoquée côté serveur pendant la coupure**, démarrage hors ligne (espace
+  de consultation), puis retour du réseau. Le SDK constate le refus du renouvellement (400),
+  supprime sa session (SIGNED_OUT) ; l'application revient à la connexion et supprime
+  l'enregistrement d'accès, **mais le cache IndexedDB du compte restait sur l'appareil** (encore
+  présent 23 s après) et le message « session expirée » n'était pas affiché.
+- Cause : au retour du réseau, l'état passe de `offline` à `checking` pour la nouvelle vérification ;
+  le SIGNED_OUT arrive avant toute vérification (`verifying` nul) : l'utilisateur dont la session
+  prend fin n'était plus connu (`endedUserId` absent), donc aucun cache supprimé (D-3 non appliquée).
+  Pas de mélange de comptes (cache nommé par utilisateur, accès hors ligne impossible sans la session
+  du SDK), mais des données d'un compte révoqué conservées en clair.
+- Correction (`useCloudSession.ts`) : l'utilisateur de l'espace hors ligne est conservé pendant la
+  vérification qui suit et oublié dès qu'une session est ouverte ou terminée ; un SIGNED_OUT à ce
+  moment termine **sa** session (cache supprimé, message « session expirée »). Différence archivée
+  (`correctif/useCloudSession.diff`).
+- Test ajouté (`CloudOffline.test.ts`, vrai SDK 2.119.0) : session révoquée pendant la coupure →
+  connexion « session expirée », cache, enregistrement et session supprimés, aucune requête de
+  données. Il **échoue sans la correction** (vérifié) et réussit avec.
+- Contrôles proportionnés : typage ; suites `src/features/auth` et `src/data/cloud` (seuls
+  utilisateurs de `useCloudSession`) : **29 fichiers, 634 / 634**. La suite complète `npm run check`
+  n'a **pas** été relancée (dernière exécution complète : 2 079 / 2 079, avant ce test et cette
+  correction).
+
+**Résultats sur le build final `CloudApp-B69f0210.js`.**
+
+| Banc | Résultat | Contenu |
+|---|---|---|
+| `run17` démarrage immédiat | **13 / 0** | A navigateur hors ligne, jeton expiré : consultation en 0,3 s ; B service injoignable : 1,8 s, une requête de joignabilité ; C refus en 0,2 s ; D retour du réseau pendant les tentatives du SDK : renouvellement, `getUser`, données, en ligne en 0,7 s ; E déconnexion C0 en 25,3 s ; F en ligne inchangé (0,6 s) |
+| `run18` démarrage à froid | **10 / 0** | Coquille du service worker (84 fichiers, même origine), serveur arrêté + navigateur hors ligne : 0,3 s, données du cache, écriture refusée, retour du réseau, navigation réseau d'abord |
+| `run19` campagne complète | **64 / 0** | Items 1 à 14, R5 (A à D : aucune double application), item 1 bis 0,3 s, item 2 0,2 s |
+| `run20` nouveau banc | **44 / 0** | Sections 1 à 3 ci-dessous, avant l'ajout de 6 contrôles |
+| `run21` nouveau banc (final) | **50 / 0** | Sections 1 à 3 complètes |
+
+Nouveau banc `v44-qualification-finale.cjs` (`run21`). Instrumentation injectée dans la page, sans
+modifier le build : montage du routeur (premier écouteur `popstate`, avec l'adresse à cet instant),
+appels `history.replaceState` / `pushState` (le nettoyage V3.7 est le remplacement qui **change**
+l'adresse), textes vus dans le DOM.
+1. **Démarrage à froid, coquille, jeton expiré** (vrai serveur HTTP, sans interception) : serveur
+   arrêté + navigateur hors ligne, page contrôlée par le service worker, consultation seule en
+   **0,3 s**, données du cache, écriture refusée avec le message, seules des tentatives
+   `POST /auth/v1/token`.
+2. **Ordre V3.7** (hors ligne, jeton expiré, sauf mention) :
+   - adresse propre et `#/accounts` : démarrage anticipé, routeur monté à ~0,2 s, adresse intacte,
+     aucun nettoyage ;
+   - `?code=`, `#code=`, fragment hors route `#foo` : **aucun montage anticipé** ; nettoyage puis
+     routeur après la fin de l'initialisation du SDK (~25,6 s), adresse vue par le routeur sans
+     paramètre ;
+   - `?error=`, jetons ou erreur dans le fragment : le SDK termine son initialisation en ~0,2 s
+     (erreur d'URL) ; nettoyage **avant** le routeur, adresse vue propre ;
+   - dans ces 6 cas, aucun espace avant la décision de la barrière, aucune requête de données ;
+     l'écran final est l'espace hors ligne (session conservée par le SDK, décision A1) ;
+   - en ligne avec session, `?code=` : nettoyage avant le routeur, espace en ligne ;
+   - sans session, `?error=` → connexion avec « lien invalide », `?code=` inconnu → connexion avec
+     « lien sans session » (G3), nettoyage avant le routeur.
+3. **Barrière de session** :
+   - session existante, réseau présent : `getUser` puis données, en ligne en 0,6 s, aucune requête
+     de joignabilité ;
+   - accès refusé (vérification > 7 jours) par liens profonds `#/accounts`, `#/settings`,
+     `#/transactions` : écran de refus seul en 0,3 à 0,4 s, ni navigation, ni donnée ;
+   - jeton valide, navigateur hors ligne (session initiale émise pendant la décision) : un seul
+     montage de l'espace, un seul `getUser` tenté en 10 s ;
+   - changement de compte : session de B avec le cache de A, hors ligne → refus en 0,2 s, aucune
+     donnée de A ni de B ; en ligne → `getUser` = B, données de B, données de A **jamais**
+     affichées, cache de A supprimé, enregistrement de B ;
+   - vérification en cours (retardée de 4 s) puis refusée (session révoquée), service « injoignable »
+     pour la requête de joignabilité : **jamais** d'espace hors ligne, connexion « session expirée »
+     en 4,5 s, cache et session supprimés ;
+   - **session révoquée pendant la coupure** (cas du défaut) : espace hors ligne en 0,3 s ; au retour
+     du réseau, connexion 0,8 s après, message « Votre session a expiré. Reconnectez-vous. », aucune
+     requête de données, cache IndexedDB, enregistrement et session du SDK supprimés ; un nouveau
+     démarrage sans réseau par `#/accounts` affiche la connexion, sans aucune donnée de l'ancien
+     compte.
+   Aucune erreur JavaScript non interceptée dans aucun contexte.
+
+**Retour du réseau, double application** : `run17` D, `run19` item 10 et R5 A à D (un seul
+`resolve`, un seul lot, version +1 une seule fois), `run18`.
+
+**Résultats antérieurs conservés** (`avant-correctif/`, build `CloudApp-BOkbYSma.js`, code après la
+revue V3.7 sans la correction) : `run14` 13 / 0, `run15` 10 / 0, `run16` 64 / 0 ; premier essai de
+la section 2 : 3 échecs dus au **banc** (le HashRouter appelle `replaceState` sans changer
+l'adresse ; critère corrigé) ; section 3 : 17 / 1, l'échec étant le défaut produit ci-dessus.
+
+**Non vérifié en navigateur.**
+- La course de l'écart 2 de la revue V3.7 (session initiale reçue pendant l'évaluation de la
+  décision anticipée, fenêtre de quelques millisecondes) n'est pas provocable de façon déterministe
+  dans Chromium : couverte par le test applicatif et sa mutation seulement. Le banc vérifie le cas
+  voisin (vérification en cours prioritaire sur un constat « injoignable »).
+- Un vrai retour OAuth (aucun fournisseur configuré) ; un vrai code PKCE valide (le banc utilise des
+  codes fictifs : échange refusé).
+- Firefox et Safari (V6.3) ; pannes simulées par interception et `setOffline` (pas de vraie coupure
+  TCP/DNS) ; pile locale seulement (R9).
+
+**Preuves** : `/workspaces/nexora-n2/v4-4/qualification-finale/`, **propre manifeste `SHA256SUMS`
+(33 fichiers), vérifié** : `build/` (empreintes du code et des 85 fichiers du build, journal de
+build), `resultats/` (`run17` à `run21` et leurs JSON), `scripts/` (bancs ; démarrage immédiat et
+démarrage à froid identiques aux versions archivées ; campagne complète identique à celle de
+`assainissement/` sauf `ROOT = __dirname`), `avant-correctif/`, `correctif/`, `README.txt`. Les
+manifestes antérieurs (principal, `analyse-r5`, `assainissement`, `demarrage-immediat`,
+`consolidation`) sont revérifiés conformes et non modifiés. Le build n'est pas enregistré.
+
+**État Git à la fin de la qualification** : HEAD `63e665b`, aucun commit ; 46 fichiers suivis
+modifiés et 14 non suivis, tous V4.4 (les mêmes qu'à la consolidation : la correction et le test
+portent sur `useCloudSession.ts` et `CloudOffline.test.ts`, déjà dans la liste) ; +2219 / −93 lignes au total (suivi technique compris).
+
+**Verdict : qualification navigateur locale du code final V4.4 VALIDÉE.** Sur le build
+`CloudApp-B69f0210.js` : jeu final de **137 contrôles mesurés** (`run17` 13, `run18` 10, `run19` 64,
+`run21` 50), **0 échec** ; `run20` (44 / 0) est l'exécution précédente du nouveau banc sur le même
+build. Un défaut réel révélé par cette qualification a été corrigé avant ces mesures. Réserves : **R9 reste ouverte** (non bloquante, à qualifier sur
+NEXORA-DEV avec autorisation distincte) ; limites ci-dessus ; suite complète `npm run check` non
+relancée après la correction (contrôles ciblés seulement). V4.5 non commencée.
+
+*Mise à jour du 06/12/2026 : `npm run check` relancé ensuite (2 080 / 2 080) ; R9 levée pour V4.4 sur
+NEXORA-DEV, à rejouer après V4.5 (« Qualification R9 sur NEXORA-DEV — exécution »).*
+
+### Préparation locale de la qualification R9 sur NEXORA-DEV (06/12/2026)
+
+**Cadre.** Préparation locale seulement, sur autorisation de l'utilisateur. Aucune connexion ni
+opération sur NEXORA-DEV ou PROD, aucune configuration Auth ou Supabase modifiée, aucune donnée DEV,
+aucun commit. Code de l'application **inchangé** (diff hors `docs/` : `abc70e04…`). Détail complet :
+`docs/R9_PROTOCOLE_DEV.md`, § 10 et § 11 ; preuves dans `/workspaces/nexora-n2/r9-dev/` (manifeste
+global vérifié).
+
+**Faits mesurés.**
+- `npm run check` relancé après la correction de la qualification finale : 75 fichiers,
+  **2 080 / 2 080**, typage et build réussis. Cela complète la limite notée ci-dessus.
+- Sources exactes archivées (décision B) : 345 fichiers, avec empreintes.
+- Build DEV reproductible : `CloudApp-DvWSoxej.js`, seule URL Supabase intégrée = NEXORA-DEV.
+- Build local construit depuis l'archive : identique au build qualifié `CloudApp-B69f0210.js`.
+- Script `r9dev.cjs` (R9-1 à R9-6) et procédure enchaînée `executer.sh` : relevés SQL en lecture
+  seule avant et après, comparaisons automatiques.
+- Refus **17 / 17**, sous blocage réseau.
+- Contrôle à blanc DEV **4 / 4**, sans aucune requête vers DEV.
+- Garde-fous **11 / 11** : blocage avant envoi, arrêt sur le premier blocage, sessions fermées côté
+  serveur.
+- Répétition complète sur la pile locale **45 / 45** et comparaison SQL **10 / 10**. Elle inclut un
+  **vrai code PKCE local**, échangé par l'application : code retiré avant le montage du routeur,
+  routeur monté après l'échange, aucune requête `/health`.
+
+**Défauts.** Trois défauts **du script** ont été corrigés pendant la préparation :
+- observateur du DOM non remis à zéro ;
+- déconnexion de nettoyage sans attente de la réponse du serveur ;
+- message d'arrêt citant le dernier blocage au lieu du premier.
+
+**Aucun défaut de l'application.**
+
+**Non couvert localement** (déductions) : le courriel d'inscription et Mailtrap, ainsi que les
+relevés SQL sur DEV. Ces parties reprennent les outils validés sur DEV en V3.7 et T5.
+
+**R9 reste ouverte**, non bloquante. Le dispositif est prêt ; l'exécution sur DEV attend
+l'autorisation explicite de l'utilisateur. V4.5 n'est pas commencée.
+*(État à la fin de la préparation ; exécution et levée : section suivante.)*
+
+### Qualification R9 sur NEXORA-DEV — exécution (06/12/2026)
+
+**Exécution unique autorisée** (`executer.sh dev`, 20:49:09Z → 20:49:51Z), selon
+`docs/R9_PROTOCOLE_DEV.md` § 12. Build DEV `CloudApp-DvWSoxej.js` construit depuis les sources
+archivées de l'espace de travail ; GoTrue DEV v2.199.0.
+
+**Résultats mesurés.**
+- Phase 0 : structure identique à la référence T5.
+- Campagne : **43 / 43** (R9-1 4, R9-2 12, R9-3 3, R9-4 4, R9-5 2, R9-6 8, build et préalables 6,
+  fin 4), 0 requête bloquée, 0 erreur JavaScript.
+- Vrai PKCE : code retiré 2 ms avant le routeur, routeur monté 3 ms après l'échange, aucune requête
+  `/health`.
+- Accueil : 4 lots, cache = serveur.
+- Isolation de S2 dans l'interface, le cache et l'API ; **S2 sans aucune écriture**.
+- Relevés SQL avant / après **10 / 10** :
+  - Auth, sessions et données hors campagne identiques ;
+  - seuls ajouts : le compte `R9DEV-e84fb2` (uid `a549ea6a…`, confirmé, 41 lignes, 4 lots, aucune
+    session ouverte) et `last_sign_in_at` de S2.
+- Données persistantes inventoriées (A6 / P49) dans
+  `/workspaces/nexora-n2/r9-dev/campagne/inventaire-donnees-persistantes.txt`.
+
+**Verdict : réserve 1 (R9) LEVÉE POUR V4.4.** Elle sera **à rejouer à la clôture de V4.5**, qui
+modifiera de nouveau `CloudApp` et `useCloudSession` (arbitrage A ; nouvelle autorisation
+requise). Aucune action sur PROD ; aucune modification de configuration Auth ou de schéma ; aucun
+commit. V4.5 n'est pas commencée.
+
+### Clôture V4.4 — bilan final (06/12/2026)
+
+Consolidation finale, après l'exécution de R9 sur NEXORA-DEV. Aucune modification du code produit,
+aucune donnée DEV supprimée (compte `R9DEV` conservé), aucune action sur PROD, aucun commit.
+
+**Périmètre livré**, comparé à la ligne V4.4 du plan directeur V1 (« Hors ligne (D4) ») :
+- lecture depuis le cache ;
+- écritures refusées avec un message clair ;
+- lot en attente résolu au retour du réseau (R5) ;
+- indicateur d'état de synchronisation (`CloudStatus`) ;
+- démarrage hors ligne (décision A), avec la coquille hors ligne des builds Cloud ;
+- traitement des erreurs des écritures d'un clic ;
+- suppression du cache en fin de session, y compris hors ligne.
+
+Les décisions V4.0 A à F sont respectées. Aucune migration, aucune dépendance modifiée, SDK figé à
+2.119.0.
+
+**Validations locales (mesurées).**
+- `npm run check` : 75 fichiers, **2 080 / 2 080**.
+- 29 mutations détectées (30 avec le retrait de la correction finale).
+- Qualification navigateur du code final : **137 contrôles, 0 échec**, build `CloudApp-B69f0210.js`.
+- Préparation R9 :
+  - refus 17 / 17 ;
+  - garde-fous 11 / 11 ;
+  - répétition 45 / 45 ;
+  - build local construit depuis l'archive des sources, identique au build qualifié.
+
+**Validation DEV (mesurée).** R9 : **43 / 43**, relevés SQL **10 / 10**. Build
+`CloudApp-DvWSoxej.js`, construit depuis les mêmes sources archivées (empreinte du code
+`abc70e04…`).
+
+**Statut de R9.** **Levée pour V4.4 ; à rejouer à la clôture de V4.5** (arbitrage A ; nouvelle
+autorisation). Le périmètre est le périmètre minimal approuvé (décision C) :
+- vrai PKCE ;
+- ordre de démarrage ;
+- barrière de session ;
+- accueil ;
+- rechargement ;
+- deux onglets ;
+- isolation de S2 en lecture.
+
+La tentative d'intrusion en écriture de l'étape 9 de V3.7 n'est pas reprise : la RLS est inchangée
+depuis T5.
+
+**Limites acceptées** (décisions V4.0) :
+- 8 — C0 ;
+- 9 — horloge ;
+- 10 — stockage en clair et persistance non garantie ;
+- 11 — renouvellements du SDK hors ligne ;
+- limite dérivée de 25 à 45 s pour une déconnexion pendant les tentatives du SDK ;
+- doublon métier possible par ressaisie (décision F, risque testé).
+
+**Réserves transférées, non bloquantes pour V4.4.**
+
+| Réserve | Phase |
+|---|---|
+| 4 — Firefox, Safari | V6.3 |
+| 14 — Limites du banc | V6.3 |
+| 5 (partie) — `removeAttachment` | V5.3 |
+| 13 — Pièces jointes, restauration, démo | V5 |
+| 7 — P56 | V4.5, puis V6.2 |
+| 12 — Traductions | P61, V6 |
+
+Registre : P38 (avant V7), P41, P46, P48, P61 (V6), P45 (V5), P49 (décision A6).
+
+**Données persistantes sur DEV** : inventaire consolidé dans le complément P49 (section V3.7). La
+décision A6 reste à prendre par l'utilisateur ; elle ne conditionne pas V4.4.
+
+**Preuves.**
+- **195 manifestes** sous `/workspaces/nexora-n2/` vérifiés le 06/12/2026 :
+  - 192 conformes tels quels ;
+  - 2 conformes depuis leur dossier de base (`v4-1/resultats/SHA256SUMS` et
+    `SHA256SUMS-DEV-M9`, chemins relatifs à `v4-1/`) ;
+  - 1 écart expliqué : `v3-7/SHA256SUMS.txt` référence `src/data/cloud/MemoryTransport.ts` du
+    dépôt, modifié ensuite en V4.1 et V4.2. Son empreinte correspond exactement à la version du
+    commit V3.7 `a56fe36`.
+- Aucune preuve altérée.
+- R9 : `r9-dev/SHA256SUMS-preparation-locale` (396 fichiers), `campagne/SHA256SUMS` (8),
+  `campagne/SHA256SUMS-inventaire`.
+
+**État Git.**
+- HEAD `63e665b`, branche `claude/stoic-edison-8s0vhq`, à jour avec son origine ; **aucun commit
+  V4.4**.
+- 46 fichiers suivis modifiés et 15 non suivis : les 14 fichiers V4.4 et
+  `docs/R9_PROTOCOLE_DEV.md`.
+- Code hors `docs/` : +1 384 / −93 lignes dans les fichiers suivis, plus les 14 fichiers non
+  suivis. Empreinte du diff hors `docs/` : `abc70e04…3cc5f2`, inchangée depuis la qualification.
+
+**Verdict : V4.4 CLÔTURÉE techniquement et documentairement**, sans réserve bloquante. Aucun
+élément technique n'empêche la clôture.
+
+Deux actions restent hors du périmètre de cette consolidation et ne bloquent pas la clôture :
+- **Versionner V4.4.** Le code qualifié n'existe que dans l'espace de travail et dans l'archive
+  `r9-dev/sources/`. Un commit relève de l'utilisateur ; il devra reproduire l'empreinte
+  `abc70e04…` pour conserver la traçabilité des qualifications.
+- **Archiver le plan directeur V1.** Le suivi y renvoie, mais il ne figure pas dans le dépôt.
+
+*Complément du 07/12/2026 — archivage du plan directeur V1.* Le plan est désormais versionné
+dans `docs/PLAN_DIRECTEUR_V1.md`. L'archive reproduit à l'identique, depuis le journal de la
+session du 18/11/2026, le texte original et l'historique de sa validation : les deux demandes
+de précision, les amendements 1 (garde-fous V2.1 et G-M7) et 2 (empreinte sémantique,
+V2.1-0), la validation et l'acte qui fixe D-1, D-2, D-4, D-5. Chaque bloc porte son SHA-256 ;
+la comparaison octet par octet avec les messages sources est conforme pour les 7 blocs
+(original : 324 lignes, `2d08fa61…`). Le périmètre non suivi passe de 15 à 16 fichiers avec
+ce document. Il ne reste que le versionnement de V4.4, qui relève de l'utilisateur.

@@ -1925,6 +1925,16 @@ const fr = {
   'cloud.write.cacheStale': "Votre modification est enregistrée sur le serveur, mais cet appareil n’a pas pu se mettre à jour. Rechargez la page.",
   'cloud.feature.unavailable': "Cette fonction n’est pas encore disponible en mode Cloud.",
   'cloud.limited': "En mode Cloud, la restauration d’une sauvegarde, le jeu de démonstration et les pièces jointes ne sont pas encore disponibles.",
+  'cloud.offline.write': "Hors ligne : consultation uniquement. Cette modification n’a pas été enregistrée ; recommencez une fois la connexion rétablie.",
+  'cloud.status.offlineUnverified': "Hors ligne — consultation seule. Session non vérifiée depuis le {date}.",
+  'cloud.status.offline': "Hors ligne — consultation seule : les modifications sont refusées jusqu’au retour de la connexion.",
+  'cloud.status.reconnecting': "Reconnexion : vérification de la session et mise à jour des données…",
+  'cloud.status.unavailable': "Service injoignable — consultation seule. Réessayez dans un instant.",
+  'cloud.status.failed': "La mise à jour des données a échoué — consultation seule. Réessayez ; si le problème persiste, déconnectez-vous.",
+  'cloud.status.retry': "Réessayer",
+  'cloud.storage.notPersisted': "Le navigateur ne garantit pas la conservation des données de cet appareil : la consultation hors ligne deviendra impossible s’il les efface.",
+  'auth.signedOutOffline': "Déconnecté de cet appareil ; révocation sur le serveur impossible hors ligne.",
+  'auth.err.offlineRefused': "Service injoignable, et la consultation hors ligne n’est pas possible sur cet appareil (dernière vérification trop ancienne, horloge incohérente ou données locales absentes). Réessayez une fois la connexion rétablie.",
 } satisfies Record<string, Msg>;
 
 export default fr;

@@ -1885,6 +1885,16 @@ const vi: Messages = {
   'cloud.write.cacheStale': "Thay đổi của bạn đã được lưu trên máy chủ, nhưng thiết bị này không thể cập nhật. Hãy tải lại trang.",
   'cloud.feature.unavailable': "Tính năng này chưa khả dụng ở chế độ Cloud.",
   'cloud.limited': "Ở chế độ Cloud, khôi phục bản sao lưu, dữ liệu minh họa và tệp đính kèm chưa khả dụng.",
+  'cloud.offline.write': "Ngoại tuyến: chỉ xem. Thay đổi này chưa được lưu; hãy thử lại khi có kết nối trở lại.",
+  'cloud.status.offlineUnverified': "Ngoại tuyến — chỉ xem. Phiên chưa được xác minh kể từ {date}.",
+  'cloud.status.offline': "Ngoại tuyến — chỉ xem: các thay đổi bị từ chối cho đến khi có kết nối trở lại.",
+  'cloud.status.reconnecting': "Đang kết nối lại: đang xác minh phiên và cập nhật dữ liệu…",
+  'cloud.status.unavailable': "Không thể truy cập dịch vụ — chỉ xem. Hãy thử lại sau giây lát.",
+  'cloud.status.failed': "Cập nhật dữ liệu thất bại — chỉ xem. Hãy thử lại; nếu sự cố vẫn tiếp diễn, hãy đăng xuất.",
+  'cloud.status.retry': "Thử lại",
+  'cloud.storage.notPersisted': "Trình duyệt không đảm bảo giữ lại dữ liệu của thiết bị này: nếu trình duyệt xóa chúng, bạn sẽ không thể xem ngoại tuyến nữa.",
+  'auth.signedOutOffline': "Đã đăng xuất khỏi thiết bị này; không thể thu hồi phiên trên máy chủ khi ngoại tuyến.",
+  'auth.err.offlineRefused': "Không thể truy cập dịch vụ và không thể xem ngoại tuyến trên thiết bị này (lần xác minh gần nhất quá cũ, đồng hồ không nhất quán hoặc thiếu dữ liệu cục bộ). Hãy thử lại khi có kết nối trở lại.",
 };
 
 export default vi;

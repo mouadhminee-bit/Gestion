@@ -1885,6 +1885,16 @@ const nl: Messages = {
   'cloud.write.cacheStale': "Je wijziging is op de server opgeslagen, maar dit apparaat kon niet worden bijgewerkt. Laad de pagina opnieuw.",
   'cloud.feature.unavailable': "Deze functie is nog niet beschikbaar in de Cloud-modus.",
   'cloud.limited': "In de Cloud-modus zijn het terugzetten van een back-up, de demogegevens en bijlagen nog niet beschikbaar.",
+  'cloud.offline.write': "Offline: alleen bekijken. Deze wijziging is niet opgeslagen; probeer het opnieuw zodra de verbinding hersteld is.",
+  'cloud.status.offlineUnverified': "Offline — alleen bekijken. Sessie niet gecontroleerd sinds {date}.",
+  'cloud.status.offline': "Offline — alleen bekijken: wijzigingen worden geweigerd tot de verbinding terug is.",
+  'cloud.status.reconnecting': "Opnieuw verbinden: sessie controleren en gegevens bijwerken…",
+  'cloud.status.unavailable': "Dienst onbereikbaar — alleen bekijken. Probeer het zo meteen opnieuw.",
+  'cloud.status.failed': "Het bijwerken van de gegevens is mislukt — alleen bekijken. Probeer het opnieuw; blijft het probleem bestaan, meld u dan af.",
+  'cloud.status.retry': "Opnieuw proberen",
+  'cloud.storage.notPersisted': "De browser garandeert niet dat de gegevens van dit apparaat bewaard blijven: als hij ze wist, is offline bekijken niet meer mogelijk.",
+  'auth.signedOutOffline': "Afgemeld op dit apparaat; intrekken op de server is offline niet mogelijk.",
+  'auth.err.offlineRefused': "Dienst onbereikbaar, en offline bekijken is op dit apparaat niet mogelijk (laatste controle te oud, inconsistente klok of ontbrekende lokale gegevens). Probeer het opnieuw zodra de verbinding hersteld is.",
 };
 
 export default nl;

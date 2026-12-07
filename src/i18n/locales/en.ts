@@ -1885,6 +1885,16 @@ const en: Messages = {
   'cloud.write.cacheStale': "Your change is saved on the server, but this device could not update. Reload the page.",
   'cloud.feature.unavailable': "This feature is not yet available in Cloud mode.",
   'cloud.limited': "In Cloud mode, restoring a backup, the demo data and attachments are not yet available.",
+  'cloud.offline.write': "Offline: view only. This change was not saved; try again once the connection is back.",
+  'cloud.status.offlineUnverified': "Offline — view only. Session not verified since {date}.",
+  'cloud.status.offline': "Offline — view only: changes are refused until the connection is back.",
+  'cloud.status.reconnecting': "Reconnecting: verifying the session and updating data…",
+  'cloud.status.unavailable': "Service unreachable — view only. Try again in a moment.",
+  'cloud.status.failed': "Updating the data failed — view only. Try again; if the problem persists, sign out.",
+  'cloud.status.retry': "Try again",
+  'cloud.storage.notPersisted': "The browser does not guarantee that this device’s data will be kept: offline viewing will no longer be possible if it clears it.",
+  'auth.signedOutOffline': "Signed out of this device; revoking the session on the server is not possible offline.",
+  'auth.err.offlineRefused': "Service unreachable, and offline viewing is not possible on this device (last verification too old, inconsistent clock or missing local data). Try again once the connection is back.",
 };
 
 export default en;

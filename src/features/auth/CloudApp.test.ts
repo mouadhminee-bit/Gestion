@@ -402,3 +402,93 @@ describe('V2.5 — mode Cloud sans données', () => {
     }
   });
 });
+
+describe('V4.4 — démarrage hors ligne immédiat : session initiale reçue APRÈS la décision', () => {
+  /** Barrière avec décision hors ligne immédiate ; le SDK n'émet sa session initiale qu'à la demande du test. */
+  async function offlineGate() {
+    const auth = fakeAuth({ stored: session(), emitInitial: false });
+    let evaluations = 0;
+    const offline = {
+      evaluate: async () => (evaluations++, { status: 'granted' as const, userId: 'u-1', email: EMAIL, verifiedAt: Date.now() - 60_000 }),
+      recordVerification() {},
+      clear() {},
+      sdkSessionPresent: () => true,
+    };
+    await render(
+      h(CloudGate, {
+        auth: auth.port,
+        cloud: auth.cloud,
+        offline,
+        network: { unavailable: async () => true },
+        workspace: () => h('p', null, 'espace en ligne'),
+        offlineWorkspace: () => h('p', null, 'espace hors ligne'),
+      }),
+    );
+    await flush();
+    expect(text()).toContain('espace hors ligne');
+    return { auth, evaluations: () => evaluations };
+  }
+
+  it('même utilisateur (lue dans le stockage) : aucune nouvelle vérification, aucune boucle', async () => {
+    const { auth, evaluations } = await offlineGate();
+    await act(async () => auth.emit('INITIAL_SESSION', session()));
+    await flush();
+    expect(text()).toContain('espace hors ligne');
+    expect(auth.calls.subscribe).toBe(1);
+    expect(auth.calls.getUser).toBe(0);
+    expect(evaluations()).toBe(1);
+  });
+
+  it('SIGNED_IN du même utilisateur (restauration du stockage, émise à la fin de l’initialisation) : une seule nouvelle vérification, de nouveau hors ligne, aucune boucle', async () => {
+    const { auth, evaluations } = await offlineGate();
+    await act(async () => auth.emit('SIGNED_IN', session()));
+    await flush();
+    await flush(10);
+    expect(text()).toContain('espace hors ligne');
+    expect(auth.calls.subscribe).toBe(2);
+    expect(evaluations()).toBe(2);
+    expect(auth.calls.getUser).toBe(0);
+  });
+
+  it('autre utilisateur : nouvelle vérification complète (aucun mélange de comptes)', async () => {
+    const { auth } = await offlineGate();
+    await act(async () => auth.emit('INITIAL_SESSION', session('autre@exemple.invalid', 'u-2')));
+    await flush();
+    expect(auth.calls.subscribe).toBe(2);
+  });
+});
+
+describe('V4.4 — démarrage hors ligne immédiat : la décision anticipée ne devance jamais une vérification en cours', () => {
+  it('session initiale reçue pendant l’évaluation, puis session REFUSÉE par le service : aucun accès hors ligne, même transitoire', async () => {
+    let answerUser!: (r: { data: { user: null }; error: unknown }) => void;
+    const auth = fakeAuth({ stored: session(), emitInitial: false, getUser: () => new Promise((r) => (answerUser = r)) });
+    let grant!: () => void;
+    const offline = {
+      evaluate: () => new Promise<{ status: 'granted'; userId: string; email: string; verifiedAt: number }>((r) => (grant = () => r({ status: 'granted', userId: 'u-1', email: EMAIL, verifiedAt: Date.now() - 60_000 }))),
+      recordVerification() {},
+      clear() {},
+      sdkSessionPresent: () => true,
+    };
+    let offlineRenders = 0;
+    await render(
+      h(CloudGate, {
+        auth: auth.port,
+        cloud: auth.cloud,
+        offline,
+        network: { unavailable: async () => true },
+        workspace: () => h('p', null, 'espace en ligne'),
+        offlineWorkspace: () => (offlineRenders++, h('p', null, 'espace hors ligne')),
+      }),
+    );
+    await act(async () => auth.emit('INITIAL_SESSION', session())); // fin de l'initialisation du SDK
+    await flush();
+    expect(auth.calls.getUser).toBe(1); // vérification en cours
+    await act(async () => grant()); // la décision anticipée aboutit pendant la vérification
+    await flush();
+    expect(offlineRenders).toBe(0);
+    await act(async () => answerUser({ data: { user: null }, error: new AuthSessionMissingError() }));
+    await flush();
+    expect(offlineRenders).toBe(0);
+    expect(text()).toContain(fr['auth.err.sessionExpired']);
+  });
+});

@@ -19,6 +19,12 @@ export type AuthPort = Pick<SupabaseClient['auth'], 'initialize' | 'onAuthStateC
 /** Délai maximal d'un appel au service d'authentification. */
 export const AUTH_TIMEOUT_MS = 15_000;
 
+/**
+ * Hors ligne (V4.4) : au-delà des ~30 s de nouvelles tentatives de renouvellement du SDK 2.119.0
+ * pendant son initialisation, que tout appel au SDK attend (démarrage, déconnexion hors ligne).
+ */
+export const OFFLINE_BOOT_TIMEOUT_MS = 45_000;
+
 export type AuthMessageKey = Extract<MessageKey, `auth.${string}`>;
 
 /** Le service n'a pas répondu dans le délai imparti. */
@@ -77,4 +83,27 @@ export function checkCredentials(email: string, password: string): AuthMessageKe
   if (!email.trim() || !password) return 'auth.err.required';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return 'auth.err.emailInvalid';
   return null;
+}
+
+/**
+ * Vérification de la session de `userId` auprès du service (V4.4, reconnexion, étapes 1-2) :
+ *  - `valid` : `getUser` confirme le même utilisateur ;
+ *  - `unavailable` : réseau, délai, 5xx — rien n'est conclu, rien n'est supprimé ;
+ *  - `refused` : session refusée (expirée, révoquée…) → déconnexion locale (SIGNED_OUT, cache
+ *    supprimé par la barrière), sauf si le SDK l'a déjà supprimée (`AuthSessionMissingError`) ;
+ *    autre utilisateur dans le stockage partagé → `refused` sans déconnexion (l'autre onglet
+ *    pilote la session).
+ */
+export async function verifySessionUser(auth: Pick<AuthPort, 'getUser' | 'signOut'>, userId: string, timeoutMs: number = AUTH_TIMEOUT_MS): Promise<'valid' | 'refused' | 'unavailable'> {
+  let result: Awaited<ReturnType<AuthPort['getUser']>>;
+  try {
+    result = await withTimeout(auth.getUser(), timeoutMs);
+  } catch {
+    return 'unavailable';
+  }
+  const { data, error } = result;
+  if (!error && data.user) return data.user.id === userId ? 'valid' : 'refused';
+  if (error && isTransientAuthError(error)) return 'unavailable';
+  if ((error as { name?: unknown } | null)?.name !== 'AuthSessionMissingError') await withTimeout(auth.signOut({ scope: 'local' }), timeoutMs).catch(() => undefined);
+  return 'refused';
 }

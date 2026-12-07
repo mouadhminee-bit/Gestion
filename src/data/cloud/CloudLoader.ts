@@ -35,7 +35,7 @@
 import type { ID } from '@/domain/types';
 import type { Key } from '../storage';
 import { PRIMARY_KEYS, type TableName } from '../tables';
-import { CloudCacheDB, PULL_STATE_ID, SERVER_VERSIONS_TABLE, SYNC_STATE_TABLE, XID8_TEXT, assertCloudCacheName, type ServerVersionRecord } from './CloudCacheDB';
+import { CloudCacheDB, LOAD_STATE_ID, PULL_STATE_ID, SERVER_VERSIONS_TABLE, SYNC_STATE_TABLE, XID8_TEXT, assertCloudCacheName, type LoadMarkerRecord, type ServerVersionRecord } from './CloudCacheDB';
 import { readCloudData, readPullBound, type CloudReadResult, type CloudReadSource } from './CloudReader';
 import { CLOUD_TABLES, type CloudTableName } from './mapping';
 import { keyString } from './transport';
@@ -174,7 +174,7 @@ function checkedCache(cache: unknown, userId: ID): CloudCacheDB {
  * `syncState` (vider, puis insérer). Tout échec annule l'ensemble. `cursor` : borne de
  * récupération prise avant la lecture (V4.2), écrite telle quelle.
  */
-export async function writeCloudLoad(cache: CloudCacheDB, prepared: PreparedCloudLoad, cursor: string | null = null): Promise<CloudLoadSummary> {
+export async function writeCloudLoad(cache: CloudCacheDB, prepared: PreparedCloudLoad, cursor: string | null = null, now: number = Date.now()): Promise<CloudLoadSummary> {
   const db = checkedCache(cache, prepared.userId);
   if (cursor !== null && (typeof cursor !== 'string' || !XID8_TEXT.test(cursor))) throw inconsistent('invalid_cursor', null, 'curseur de récupération invalide');
   const tables = [...CLOUD_TABLES.map((t) => db.table(t)), db.table(SERVER_VERSIONS_TABLE), db.table(SYNC_STATE_TABLE)];
@@ -186,6 +186,9 @@ export async function writeCloudLoad(cache: CloudCacheDB, prepared: PreparedClou
       for (const t of CLOUD_TABLES) if (prepared.rows[t].length) await db.table(t).bulkAdd([...prepared.rows[t]]);
       if (prepared.versions.length) await db.table(SERVER_VERSIONS_TABLE).bulkAdd([...prepared.versions]);
       if (cursor !== null) await db.table(SYNC_STATE_TABLE).add({ id: PULL_STATE_ID, cursor });
+      // V4.4 (A1) : marque de chargement complet, dans la MÊME transaction (tout ou rien).
+      const marker: LoadMarkerRecord = { id: LOAD_STATE_ID, userId: prepared.userId, completedAt: now, cursor };
+      await db.table(SYNC_STATE_TABLE).add(marker);
     });
   } catch (e) {
     const name = e instanceof Error ? e.name : 'Error';

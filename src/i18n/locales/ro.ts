@@ -1885,6 +1885,16 @@ const ro: Messages = {
   'cloud.write.cacheStale': "Modificarea este salvată pe server, dar acest dispozitiv nu s-a putut actualiza. Reîncărcați pagina.",
   'cloud.feature.unavailable': "Această funcție nu este încă disponibilă în modul Cloud.",
   'cloud.limited': "În modul Cloud, restaurarea unei copii de rezervă, datele demonstrative și atașamentele nu sunt încă disponibile.",
+  'cloud.offline.write': "Offline: doar consultare. Această modificare nu a fost salvată; reîncercați după restabilirea conexiunii.",
+  'cloud.status.offlineUnverified': "Offline — doar consultare. Sesiune neverificată din {date}.",
+  'cloud.status.offline': "Offline — doar consultare: modificările sunt refuzate până la revenirea conexiunii.",
+  'cloud.status.reconnecting': "Reconectare: verificarea sesiunii și actualizarea datelor…",
+  'cloud.status.unavailable': "Serviciu inaccesibil — doar consultare. Reîncercați peste câteva momente.",
+  'cloud.status.failed': "Actualizarea datelor a eșuat — doar consultare. Reîncercați; dacă problema persistă, deconectați-vă.",
+  'cloud.status.retry': "Reîncercați",
+  'cloud.storage.notPersisted': "Browserul nu garantează păstrarea datelor de pe acest dispozitiv: consultarea offline nu va mai fi posibilă dacă le șterge.",
+  'auth.signedOutOffline': "Deconectat de pe acest dispozitiv; revocarea pe server nu este posibilă offline.",
+  'auth.err.offlineRefused': "Serviciu inaccesibil, iar consultarea offline nu este posibilă pe acest dispozitiv (ultima verificare prea veche, ceas incoerent sau date locale absente). Reîncercați după restabilirea conexiunii.",
 };
 
 export default ro;

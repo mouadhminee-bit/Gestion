@@ -1885,6 +1885,16 @@ const zh: Messages = {
   'cloud.write.cacheStale': "您的修改已保存到服务器，但此设备未能更新。请重新加载页面。",
   'cloud.feature.unavailable': "此功能在云模式下暂不可用。",
   'cloud.limited': "在云模式下，暂不支持恢复备份、演示数据和附件。",
+  'cloud.offline.write': "离线：仅可查看。此修改未保存；请在连接恢复后重试。",
+  'cloud.status.offlineUnverified': "离线 — 仅可查看。自 {date} 起会话未经验证。",
+  'cloud.status.offline': "离线 — 仅可查看：在连接恢复之前，所有修改都会被拒绝。",
+  'cloud.status.reconnecting': "正在重新连接：正在验证会话并更新数据…",
+  'cloud.status.unavailable': "无法访问服务 — 仅可查看。请稍后重试。",
+  'cloud.status.failed': "数据更新失败 — 仅可查看。请重试；如果问题仍然存在，请退出登录。",
+  'cloud.status.retry': "重试",
+  'cloud.storage.notPersisted': "浏览器不保证保留此设备上的数据：如果数据被清除，将无法再离线查看。",
+  'auth.signedOutOffline': "已在此设备上退出登录；离线状态下无法在服务器上撤销会话。",
+  'auth.err.offlineRefused': "无法访问服务，且此设备无法离线查看（上次验证时间过久、时钟不一致或缺少本地数据）。请在连接恢复后重试。",
 };
 
 export default zh;

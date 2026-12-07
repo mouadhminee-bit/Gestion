@@ -1885,6 +1885,16 @@ const de: Messages = {
   'cloud.write.cacheStale': "Ihre Änderung ist auf dem Server gespeichert, aber dieses Gerät konnte nicht aktualisiert werden. Laden Sie die Seite neu.",
   'cloud.feature.unavailable': "Diese Funktion ist im Cloud-Modus noch nicht verfügbar.",
   'cloud.limited': "Im Cloud-Modus sind das Wiederherstellen einer Sicherung, die Demodaten und Anhänge noch nicht verfügbar.",
+  'cloud.offline.write': "Offline: nur Ansicht. Diese Änderung wurde nicht gespeichert; versuchen Sie es erneut, sobald die Verbindung wiederhergestellt ist.",
+  'cloud.status.offlineUnverified': "Offline — nur Ansicht. Sitzung seit {date} nicht überprüft.",
+  'cloud.status.offline': "Offline — nur Ansicht: Änderungen werden abgelehnt, bis die Verbindung wiederhergestellt ist.",
+  'cloud.status.reconnecting': "Verbindung wird wiederhergestellt: Sitzung wird überprüft und Daten werden aktualisiert…",
+  'cloud.status.unavailable': "Dienst nicht erreichbar — nur Ansicht. Versuchen Sie es gleich erneut.",
+  'cloud.status.failed': "Die Aktualisierung der Daten ist fehlgeschlagen — nur Ansicht. Versuchen Sie es erneut; besteht das Problem weiter, melden Sie sich ab.",
+  'cloud.status.retry': "Erneut versuchen",
+  'cloud.storage.notPersisted': "Der Browser garantiert nicht, dass die Daten dieses Geräts erhalten bleiben: Löscht er sie, ist die Offline-Ansicht nicht mehr möglich.",
+  'auth.signedOutOffline': "Von diesem Gerät abgemeldet; der Widerruf auf dem Server ist offline nicht möglich.",
+  'auth.err.offlineRefused': "Dienst nicht erreichbar, und die Offline-Ansicht ist auf diesem Gerät nicht möglich (letzte Überprüfung zu alt, inkonsistente Uhrzeit oder fehlende lokale Daten). Versuchen Sie es erneut, sobald die Verbindung wiederhergestellt ist.",
 };
 
 export default de;

@@ -201,7 +201,7 @@ export default function NetWorth() {
                         <li key={v.id} className="flex items-center justify-between gap-2">
                           <span className="text-muted">{fmt.date(v.date)}{v.note ? ` · ${v.note}` : ''}</span>
                           <span className="flex items-center gap-1 num">{fmt.money(v.value, a.currency)}
-                            <button aria-label={t('nw.deleteValuation')} className="text-muted hover:text-negative" onClick={() => repo.deleteValuation(v.id)}><Trash2 className="h-3 w-3" /></button>
+                            <button aria-label={t('nw.deleteValuation')} className="text-muted hover:text-negative" onClick={() => repo.deleteValuation(v.id).catch((e: unknown) => toast.error(errorMessage(e)))}><Trash2 className="h-3 w-3" /></button>
                           </span>
                         </li>
                       ))}

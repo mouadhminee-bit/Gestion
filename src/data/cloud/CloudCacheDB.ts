@@ -16,6 +16,11 @@
  * absence signifie qu'aucun chargement complet avec curseur n'a eu lieu : aucune récupération
  * incrémentale n'est alors possible. Le cache reste jetable (reconstruit par le chargement).
  *
+ * V4.4 (décision A1) : la même table contient la MARQUE DE CHARGEMENT COMPLET (`load`), écrite par
+ * le chargement complet dans la même transaction que les données, et jamais par la récupération
+ * incrémentale. Sa présence prouve que le cache contient un état complet du serveur : c'est l'une
+ * des conditions du démarrage hors ligne. Aucun changement de schéma (même table, même clé `id`).
+ *
  * Protection : le constructeur exige l'utilisateur propriétaire et refuse tout nom autre
  * que `nexora-cache-<uid>` de CET utilisateur — en particulier `nexora`. Le contrôle a lieu
  * AVANT la construction de la base Dexie : les versions 2 et 3 (tables annexes) ne peuvent donc
@@ -73,11 +78,28 @@ export const SYNC_STATE_TABLE = 'syncState';
 /** Identifiant de l'unique enregistrement de `syncState`. */
 export const PULL_STATE_ID = 'pull';
 
+/** Identifiant de la marque de chargement complet (V4.4, A1) dans `syncState`. */
+export const LOAD_STATE_ID = 'load';
+
 /** Curseur de récupération : borne (`xid8` en texte décimal) jusqu'à laquelle le cache est à jour. */
-export interface SyncStateRecord {
+export interface PullStateRecord {
   id: typeof PULL_STATE_ID;
   cursor: string;
 }
+
+/**
+ * Marque de chargement complet (V4.4, A1) : écrite UNIQUEMENT par un chargement complet réussi,
+ * dans la même transaction que les données. `completedAt` : horloge locale (millisecondes),
+ * information seulement. `cursor` : borne du chargement (ou `null` sans curseur).
+ */
+export interface LoadMarkerRecord {
+  id: typeof LOAD_STATE_ID;
+  userId: ID;
+  completedAt: number;
+  cursor: string | null;
+}
+
+export type SyncStateRecord = PullStateRecord | LoadMarkerRecord;
 
 /** Curseur `xid8` en texte décimal (format de `pull_changes`). */
 export const XID8_TEXT = /^[0-9]{1,20}$/;

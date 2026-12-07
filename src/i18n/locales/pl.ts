@@ -1885,6 +1885,16 @@ const pl: Messages = {
   'cloud.write.cacheStale': "Zmiana jest zapisana na serwerze, ale tego urządzenia nie udało się zaktualizować. Odśwież stronę.",
   'cloud.feature.unavailable': "Ta funkcja nie jest jeszcze dostępna w trybie Cloud.",
   'cloud.limited': "W trybie Cloud przywracanie kopii zapasowej, dane demonstracyjne i załączniki nie są jeszcze dostępne.",
+  'cloud.offline.write': "Offline: tylko podgląd. Ta zmiana nie została zapisana; spróbuj ponownie po przywróceniu połączenia.",
+  'cloud.status.offlineUnverified': "Offline — tylko podgląd. Sesja niezweryfikowana od {date}.",
+  'cloud.status.offline': "Offline — tylko podgląd: zmiany są odrzucane do czasu przywrócenia połączenia.",
+  'cloud.status.reconnecting': "Ponowne łączenie: weryfikacja sesji i aktualizacja danych…",
+  'cloud.status.unavailable': "Usługa nieosiągalna — tylko podgląd. Spróbuj ponownie za chwilę.",
+  'cloud.status.failed': "Aktualizacja danych nie powiodła się — tylko podgląd. Spróbuj ponownie; jeśli problem się powtarza, wyloguj się.",
+  'cloud.status.retry': "Spróbuj ponownie",
+  'cloud.storage.notPersisted': "Przeglądarka nie gwarantuje zachowania danych tego urządzenia: jeśli je usunie, podgląd offline nie będzie już możliwy.",
+  'auth.signedOutOffline': "Wylogowano z tego urządzenia; unieważnienie na serwerze jest niemożliwe w trybie offline.",
+  'auth.err.offlineRefused': "Usługa nieosiągalna, a podgląd offline nie jest możliwy na tym urządzeniu (ostatnia weryfikacja zbyt dawno, niespójny zegar lub brak danych lokalnych). Spróbuj ponownie po przywróceniu połączenia.",
 };
 
 export default pl;

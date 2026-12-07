@@ -10,7 +10,7 @@
  * (erreur dans le fragment) ; code refusé ; initialisation trop longue.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, createElement as h } from 'react';
+import { act, createElement as h, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import fr from '@/i18n/locales/fr';
 import { authCallbackNotice, cleanAuthCallbackHref, readAuthCallback } from './authCallback';
@@ -193,6 +193,65 @@ describe('V3.7 — échange du code PKCE AVANT le montage du HashRouter', () => 
     }
   });
 
+  it('V4.4 — initialisation finie APRÈS le délai (hors ligne, jeton expiré) : démarrage poursuivi sans clic, routeur après la fin', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const init = holdInitialize();
+      await renderApp();
+      await act(async () => vi.advanceTimersByTime(16_000));
+      await flush();
+      expect(text()).toContain(fr['auth.err.verifyFailed']);
+      expect(H.log.some((l) => l.startsWith('routeur:'))).toBe(false);
+      init.finish(null);
+      await flush();
+      expect(H.log.findIndex((l) => l.startsWith('routeur:'))).toBeGreaterThan(H.log.indexOf('initialize:fin'));
+      expect(H.log.filter((l) => l === 'initialize:appel')).toHaveLength(1);
+      expect(document.querySelector('#auth-email')).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('V4.4 — navigateur HORS LIGNE : pas d’écran « le service ne répond pas » pendant les nouvelles tentatives du SDK ; routeur après la fin', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    try {
+      const init = holdInitialize();
+      await renderApp();
+      await act(async () => vi.advanceTimersByTime(16_000));
+      await flush();
+      expect(text()).not.toContain(fr['auth.err.verifyFailed']);
+      expect(text()).toContain(fr['auth.checking']);
+      await act(async () => vi.advanceTimersByTime(14_000)); // ~30 s : fin des nouvelles tentatives du SDK 2.119.0
+      await flush();
+      expect(text()).not.toContain(fr['auth.err.verifyFailed']);
+      expect(H.log.some((l) => l.startsWith('routeur:'))).toBe(false);
+      init.finish(null);
+      await flush();
+      expect(H.log.findIndex((l) => l.startsWith('routeur:'))).toBeGreaterThan(H.log.indexOf('initialize:fin'));
+      expect(H.log.filter((l) => l === 'initialize:appel')).toHaveLength(1);
+    } finally {
+      online.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('V4.4 — navigateur hors ligne, initialisation bloquée au-delà de 45 s : écran d’erreur (attente bornée), sans routeur', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    try {
+      holdInitialize();
+      await renderApp();
+      await act(async () => vi.advanceTimersByTime(46_000));
+      await flush();
+      expect(text()).toContain(fr['auth.err.verifyFailed']);
+      expect(H.log.some((l) => l.startsWith('routeur:'))).toBe(false);
+    } finally {
+      online.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it('sans retour de lien : aucun message, adresse et route conservées', async () => {
     window.history.replaceState(null, '', '/#/settings');
     const init = holdInitialize();
@@ -234,5 +293,125 @@ describe('V3.7 — lecture et nettoyage du retour de lien', () => {
     expect(authCallbackNotice({ kind: 'code' }, new Error('x'), true)).toBe('auth.link.invalid');
     expect(authCallbackNotice({ kind: 'error' }, null, false)).toBe('auth.link.invalid');
     expect(authCallbackNotice({ kind: 'tokens' }, new Error('Not a valid PKCE flow url.'), false)).toBe('auth.link.invalid');
+  });
+});
+
+describe('V4.4 — démarrage hors ligne immédiat : ordre V3.7 préservé', () => {
+  /** `CloudBoot` seul, routeur instrumenté ; `mounts` : montages de la barrière (aucun remontage attendu). */
+  async function renderBoot(offlineStart: (stillNeeded: () => boolean) => Promise<boolean>) {
+    const { CloudBoot } = await import('./CloudApp');
+    const { HashRouter } = await import('react-router-dom');
+    let mounts = 0;
+    function Gate() {
+      useEffect(() => void mounts++, []);
+      return h('p', null, 'barrière');
+    }
+    const auth = {
+      initialize: () => {
+        H.log.push('initialize:appel');
+        return H.initialize!();
+      },
+    } as never;
+    host = document.createElement('div');
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => root!.render(h(CloudBoot, { auth, offlineStart, children: () => h(HashRouter, null, h(Gate)) })));
+    await flush();
+    return { mounts: () => mounts };
+  }
+
+  it('absence de réseau constatée, aucun retour de lien : barrière montée AVANT la fin de l’initialisation ; fin → aucun remontage, aucune nouvelle initialisation, aucun écran d’erreur', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const init = holdInitialize();
+      const boot = await renderBoot(async () => true);
+      expect(text()).toContain('barrière');
+      expect(H.log.some((l) => l.startsWith('routeur:'))).toBe(true);
+      expect(H.log).not.toContain('initialize:fin');
+      await act(async () => vi.advanceTimersByTime(46_000));
+      await flush();
+      expect(text()).not.toContain(fr['auth.err.verifyFailed']);
+      init.finish(null);
+      await flush();
+      expect(text()).toContain('barrière');
+      expect(boot.mounts()).toBe(1);
+      expect(H.log.filter((l) => l === 'initialize:appel')).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('retour de lien dans l’adresse (?code=…) : aucun démarrage anticipé, même hors ligne ; routeur après la fin, code retiré', async () => {
+    window.history.replaceState(null, '', '/?code=abc');
+    const init = holdInitialize();
+    let asked = 0;
+    await renderBoot(async () => (asked++, true));
+    expect(asked).toBe(0);
+    expect(H.log.some((l) => l.startsWith('routeur:'))).toBe(false);
+    init.finish(null, true);
+    await flush();
+    expect(H.log.findIndex((l) => l.startsWith('routeur:'))).toBeGreaterThan(H.log.indexOf('initialize:fin'));
+    expect(H.log.find((l) => l.startsWith('routeur:'))).not.toContain('code=');
+  });
+
+  it.each([
+    ['fragment hors route', '/#foo'],
+    ['code PKCE dans le fragment (lu par le SDK)', '/#code=abc'],
+    ['jetons dans le fragment', '/#access_token=a&refresh_token=b'],
+    ['erreur dans la requête', '/?error=access_denied'],
+  ])('adresse que V3.7 nettoierait (%s) : aucun démarrage anticipé ; routeur après la fin, adresse nettoyée', async (_l, url) => {
+    window.history.replaceState(null, '', url);
+    const init = holdInitialize();
+    let asked = 0;
+    await renderBoot(async () => (asked++, true));
+    expect(asked).toBe(0);
+    expect(H.log.some((l) => l.startsWith('routeur:'))).toBe(false);
+    init.finish(null);
+    await flush();
+    expect(H.log.findIndex((l) => l.startsWith('routeur:'))).toBeGreaterThan(H.log.indexOf('initialize:fin'));
+    const seen = H.log.find((l) => l.startsWith('routeur:'))!;
+    expect(seen).not.toMatch(/code|error|token|foo/);
+    expect(seen).toBe(`routeur:${window.location.search}${window.location.hash}`); // adresse déjà nettoyée
+  });
+
+  it('adresse propre (route conservée) : démarrage anticipé, le routeur voit l’adresse exacte que V3.7 lui aurait donnée', async () => {
+    window.history.replaceState(null, '', '/#/accounts');
+    holdInitialize();
+    await renderBoot(async () => true);
+    expect(H.log.find((l) => l.startsWith('routeur:'))).toBe('routeur:#/accounts');
+  });
+
+  it('isPristineHref : propre seulement si le nettoyage V3.7 n’a aucun effet', async () => {
+    const { isPristineHref } = await import('./CloudApp');
+    expect(isPristineHref('http://h/')).toBe(true);
+    expect(isPristineHref('http://h/#/settings')).toBe(true);
+    expect(isPristineHref('http://h/?x=1#/settings')).toBe(true);
+    for (const href of ['http://h/?code=a', 'http://h/#code=a', 'http://h/#foo', 'http://h/#error=x', 'http://h/?error_description=x', 'http://h/#access_token=a', 'http://h/?code=a#/settings']) expect(isPristineHref(href), href).toBe(false);
+  });
+
+  it('absence de réseau NON constatée : comportement V3.7 inchangé (routeur après la fin)', async () => {
+    const init = holdInitialize();
+    await renderBoot(async () => false);
+    expect(H.log.some((l) => l.startsWith('routeur:'))).toBe(false);
+    init.finish(null);
+    await flush();
+    expect(H.log.findIndex((l) => l.startsWith('routeur:'))).toBeGreaterThan(H.log.indexOf('initialize:fin'));
+  });
+
+  it('initialisation finie AVANT le constat : constat ignoré (plus nécessaire), démarrage normal', async () => {
+    const init = holdInitialize();
+    let resolve!: (v: boolean) => void;
+    let needed: (() => boolean) | null = null;
+    const boot = await renderBoot((stillNeeded) => {
+      needed = stillNeeded;
+      return new Promise<boolean>((r) => (resolve = r));
+    });
+    init.finish(null);
+    await flush();
+    expect(needed!()).toBe(false);
+    await act(async () => resolve(true));
+    await flush();
+    expect(boot.mounts()).toBe(1);
+    expect(H.log.findIndex((l) => l.startsWith('routeur:'))).toBeGreaterThan(H.log.indexOf('initialize:fin'));
   });
 });

@@ -1885,6 +1885,16 @@ const cs: Messages = {
   'cloud.write.cacheStale': "Vaše změna je uložena na serveru, ale toto zařízení se nepodařilo aktualizovat. Načtěte stránku znovu.",
   'cloud.feature.unavailable': "Tato funkce zatím není v režimu Cloud k dispozici.",
   'cloud.limited': "V režimu Cloud zatím není k dispozici obnovení zálohy, ukázková data ani přílohy.",
+  'cloud.offline.write': "Offline: pouze prohlížení. Tato změna nebyla uložena; zkuste to znovu, až bude připojení obnoveno.",
+  'cloud.status.offlineUnverified': "Offline — pouze prohlížení. Relace neověřena od {date}.",
+  'cloud.status.offline': "Offline — pouze prohlížení: změny jsou odmítány, dokud se připojení neobnoví.",
+  'cloud.status.reconnecting': "Obnovování připojení: ověřování relace a aktualizace dat…",
+  'cloud.status.unavailable': "Služba je nedostupná — pouze prohlížení. Zkuste to za chvíli znovu.",
+  'cloud.status.failed': "Aktualizace dat se nezdařila — pouze prohlížení. Zkuste to znovu; pokud problém přetrvává, odhlaste se.",
+  'cloud.status.retry': "Zkusit znovu",
+  'cloud.storage.notPersisted': "Prohlížeč nezaručuje uchování dat tohoto zařízení: pokud je smaže, prohlížení offline už nebude možné.",
+  'auth.signedOutOffline': "Odhlášeno z tohoto zařízení; zrušení na serveru není offline možné.",
+  'auth.err.offlineRefused': "Služba je nedostupná a prohlížení offline na tomto zařízení není možné (poslední ověření je příliš staré, nekonzistentní hodiny nebo chybějící místní data). Zkuste to znovu, až bude připojení obnoveno.",
 };
 
 export default cs;

@@ -13,6 +13,10 @@
  * File des opérations (V4.2, A5) : injectable (`queue`) pour que l'application des changements
  * récupérés (`CloudSync`) attende son tour dans la MÊME file que les opérations publiques — jamais
  * au milieu d'une écriture. Aucune méthode n'est ajoutée au dépôt (contrat inchangé).
+ *
+ * Reconnexion (V4.4, R5) : `RESOLVE_UNCONFIRMED` (symbole, pas une méthode métier) donne à l'espace
+ * de travail la résolution du lot à l'issue inconnue, dans la MÊME file ; `UNCONFIRMED_CHANGESET`
+ * en donne l'identifiant (diagnostic). Le lot reste en mémoire uniquement ; il n'est jamais renvoyé.
  */
 import { RepositoryCore } from '../RepositoryCore';
 import { REPOSITORY_METHODS } from '../contracts';
@@ -36,6 +40,11 @@ export interface CloudRepositoryOptions {
   queue?: OperationQueue;
 }
 
+/** V4.4 (R5) : résolution du lot à l'issue inconnue, dans la file du dépôt (aucune méthode métier ajoutée). */
+export const RESOLVE_UNCONFIRMED: unique symbol = Symbol('nexora.resolveUnconfirmed');
+/** V4.4 (R5) : identifiant du lot à l'issue inconnue, ou `null` (diagnostic). */
+export const UNCONFIRMED_CHANGESET: unique symbol = Symbol('nexora.unconfirmedChangeset');
+
 const METHODS = new Set<string>(REPOSITORY_METHODS);
 /** Méthodes en lecture seule : ni résolution réseau, ni observation des versions. */
 const READ_ONLY = new Set<string>(['snapshot', 'getSettings', 'getTransactionGroup', 'getAttachment', 'categoryUsage', 'exportBackup']);
@@ -51,6 +60,8 @@ function serialized<T extends object>(target: T, storage: CloudStorage, queue: O
       // T5 : vue du MÊME dépôt (même instance, même file) dont les opérations partent des versions
       // de référence d'un formulaire d'édition (voir `withBaseVersions`). Aucune méthode métier ajoutée.
       if (prop === WITH_BASE_VERSIONS) return (b: readonly BaseVersion[]) => serialized(target, storage, queue, b);
+      if (prop === RESOLVE_UNCONFIRMED) return () => queue.run(() => storage.resolveUnconfirmed());
+      if (prop === UNCONFIRMED_CHANGESET) return storage.unconfirmedChangesetId;
       const value = Reflect.get(obj, prop, obj);
       if (typeof value !== 'function' || typeof prop !== 'string' || !METHODS.has(prop)) return value;
       return (...args: unknown[]) => {

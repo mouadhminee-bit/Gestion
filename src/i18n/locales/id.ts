@@ -1885,6 +1885,16 @@ const id: Messages = {
   'cloud.write.cacheStale': "Perubahan Anda tersimpan di server, tetapi perangkat ini tidak dapat diperbarui. Muat ulang halaman.",
   'cloud.feature.unavailable': "Fitur ini belum tersedia dalam mode Cloud.",
   'cloud.limited': "Dalam mode Cloud, pemulihan cadangan, data demo, dan lampiran belum tersedia.",
+  'cloud.offline.write': "Offline: hanya melihat. Perubahan ini tidak disimpan; coba lagi setelah koneksi pulih.",
+  'cloud.status.offlineUnverified': "Offline — hanya melihat. Sesi belum diverifikasi sejak {date}.",
+  'cloud.status.offline': "Offline — hanya melihat: perubahan ditolak sampai koneksi pulih.",
+  'cloud.status.reconnecting': "Menyambung ulang: memverifikasi sesi dan memperbarui data…",
+  'cloud.status.unavailable': "Layanan tidak dapat dijangkau — hanya melihat. Coba lagi sebentar lagi.",
+  'cloud.status.failed': "Pembaruan data gagal — hanya melihat. Coba lagi; jika masalah berlanjut, keluar dari akun.",
+  'cloud.status.retry': "Coba lagi",
+  'cloud.storage.notPersisted': "Browser tidak menjamin data perangkat ini tetap tersimpan: jika browser menghapusnya, melihat secara offline tidak akan bisa lagi.",
+  'auth.signedOutOffline': "Keluar dari perangkat ini; pencabutan sesi di server tidak dapat dilakukan saat offline.",
+  'auth.err.offlineRefused': "Layanan tidak dapat dijangkau, dan melihat secara offline tidak dapat dilakukan di perangkat ini (verifikasi terakhir terlalu lama, jam tidak konsisten, atau data lokal tidak ada). Coba lagi setelah koneksi pulih.",
 };
 
 export default id;

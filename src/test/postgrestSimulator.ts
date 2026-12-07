@@ -228,9 +228,32 @@ export function postgrestSimulator(server: MemoryTransport = new MemoryTransport
    * `GET /auth/v1/user` et révocation `POST /auth/v1/logout`, au format d'erreur de GoTrue.
    * Une session révoquée (`revokedSessions`) répond `session_not_found`, comme sur NEXORA-DEV.
    */
-  function handleAuth(method: string, url: URL, headers: Headers): Response | null {
+  function handleAuth(method: string, url: URL, headers: Headers, rawBody: string | null): Response | null {
     const gotrue = (status: number, errorCode: string, msg: string) => json(status, { code: status, error_code: errorCode, msg });
     if (url.pathname === '/auth/v1/logout' && method === 'POST') return new Response(null, { status: 204 });
+    // V4.4 : renouvellement d'un jeton d'accès (jetons de rafraîchissement enregistrés par le test).
+    if (url.pathname === '/auth/v1/token' && method === 'POST' && url.searchParams.get('grant_type') === 'refresh_token') {
+      let refreshToken: unknown;
+      try {
+        refreshToken = JSON.parse(rawBody ?? '').refresh_token;
+      } catch {
+        refreshToken = null;
+      }
+      const uid = typeof refreshToken === 'string' ? sim.refreshTokens.get(refreshToken) : undefined;
+      if (!uid) return gotrue(400, 'refresh_token_not_found', 'Invalid Refresh Token: Refresh Token Not Found');
+      sim.refreshTokens.delete(refreshToken as string);
+      const next = `rafraichissement-${Math.random().toString(36).slice(2)}`;
+      sim.refreshTokens.set(next, uid);
+      const now = Math.floor(Date.now() / 1000);
+      return json(200, {
+        access_token: userToken(uid),
+        refresh_token: next,
+        token_type: 'bearer',
+        expires_in: 3600,
+        expires_at: now + 3600,
+        user: { id: uid, aud: 'authenticated', role: 'authenticated', email: `${uid.slice(0, 8)}@exemple.invalid`, app_metadata: {}, user_metadata: {}, created_at: REGISTERED_AT },
+      });
+    }
     if (url.pathname !== '/auth/v1/user' || method !== 'GET') return null;
     if (headers.get('apikey') !== SIM_ANON_KEY) return json(401, { message: 'Invalid API key' });
     const token = (headers.get('authorization') ?? '').replace(/^Bearer /, '');
@@ -248,7 +271,7 @@ export function postgrestSimulator(server: MemoryTransport = new MemoryTransport
   }
 
   async function handle(method: string, url: URL, headers: Headers, rawBody: string | null): Promise<Response> {
-    const auth = handleAuth(method, url, headers);
+    const auth = handleAuth(method, url, headers, rawBody);
     if (auth) return auth;
     if ((method === 'GET' || method === 'HEAD') && /^\/rest\/v1\/[a-z_]+$/.test(url.pathname)) return handleRead(method, url, headers);
     const fn = url.pathname.replace(/^\/rest\/v1\/rpc\//, '');
@@ -293,6 +316,7 @@ export function postgrestSimulator(server: MemoryTransport = new MemoryTransport
     const recorded: RecordedRequest = { method: init.method ?? 'GET', path: url.pathname, query: url.search, headers: Object.fromEntries(headers.entries()), body: parsed };
     requests.push(recorded);
     await sim.onRequest?.(recorded, requests.length - 1);
+    if (sim.down) throw new TypeError('fetch failed'); // V4.4 : réseau coupé (requête tentée, enregistrée)
     const o = overrides.shift();
     if (o && 'network' in o) throw new TypeError('fetch failed');
     if (o && 'hang' in o) {
@@ -319,6 +343,10 @@ export function postgrestSimulator(server: MemoryTransport = new MemoryTransport
     onRequest: null as ((request: RecordedRequest, index: number) => void | Promise<void>) | null,
     /** V3.4-c — utilisateurs dont la session est révoquée côté Auth (`GET /auth/v1/user` → `session_not_found`). */
     revokedSessions: new Set<string>(),
+    /** V4.4 — réseau coupé : toute requête échoue comme `fetch` hors ligne (`TypeError`). */
+    down: false,
+    /** V4.4 — jetons de rafraîchissement acceptés par `POST /auth/v1/token` (jeton → utilisateur). */
+    refreshTokens: new Map<string, string>(),
   };
   return sim;
 }

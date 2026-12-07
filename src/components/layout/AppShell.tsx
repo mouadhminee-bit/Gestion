@@ -9,6 +9,7 @@ import { cn } from '@/lib/cn';
 import { Button } from '@/components/ui/Button';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { Dialog } from '@/components/ui/Dialog';
+import { errorMessage, useToast } from '@/components/ui/Toast';
 import { useTransactionForm } from '@/features/transactions/TransactionForm';
 import { RestoreUndoBanner } from '@/features/backup/RestoreUndo';
 import { computeNotifications } from '@/domain/calc/notifications';
@@ -106,6 +107,7 @@ function MonthSwitcher() {
 function Notifications() {
   const { ctx, data, today, fmt, repo, settings } = useApp();
   const navigate = useNavigate();
+  const toast = useToast();
   const [open, setOpen] = useState(false);
   const items = useMemo(() => computeNotifications(ctx, data, today, (m) => fmt.money(m), settings.dateFormat), [ctx, data, today, fmt, settings.dateFormat]);
   const unread = items.filter((i) => !i.read).length;
@@ -123,7 +125,7 @@ function Notifications() {
           <div className="flex items-center justify-between border-b border-line/10 px-4 py-3">
             <div className="text-sm font-semibold">{t('shell.notifications')}</div>
             {items.length > 0 && (
-              <button className="inline-flex items-center gap-1 text-xs text-cyan hover:underline" onClick={() => repo.setNotificationState(items.map((i) => i.id), { read: true })}>
+              <button className="inline-flex items-center gap-1 text-xs text-cyan hover:underline" onClick={() => repo.setNotificationState(items.map((i) => i.id), { read: true }).catch((e: unknown) => toast.error(errorMessage(e)))}>
                 <CheckCheck className="h-3.5 w-3.5" /> {t('shell.markAllRead')}
               </button>
             )}
@@ -136,7 +138,7 @@ function Notifications() {
                 <button
                   className="min-w-0 flex-1 text-start"
                   onClick={() => {
-                    repo.setNotificationState([n.id], { read: true });
+                    repo.setNotificationState([n.id], { read: true }).catch((e: unknown) => toast.error(errorMessage(e)));
                     setOpen(false);
                     navigate(n.href);
                   }}
@@ -144,7 +146,7 @@ function Notifications() {
                   <div className="text-sm font-medium">{n.title}</div>
                   <div className="mt-0.5 text-xs text-muted">{n.message}</div>
                 </button>
-                <button aria-label={t('shell.hide')} className="h-6 w-6 shrink-0 rounded-md text-muted opacity-0 hover:text-fg group-hover:opacity-100 focus:opacity-100" onClick={() => repo.setNotificationState([n.id], { dismissed: true })}>
+                <button aria-label={t('shell.hide')} className="h-6 w-6 shrink-0 rounded-md text-muted opacity-0 hover:text-fg group-hover:opacity-100 focus:opacity-100" onClick={() => repo.setNotificationState([n.id], { dismissed: true }).catch((e: unknown) => toast.error(errorMessage(e)))}>
                   <X className="mx-auto h-3.5 w-3.5" />
                 </button>
               </div>
@@ -161,6 +163,12 @@ function TopBar() {
   const { settings, repo } = useApp();
   const openForm = useTransactionForm();
   const navigate = useNavigate();
+  const toast = useToast();
+  // Écriture refusée (hors ligne : consultation seule) ou non confirmée : message traduit, jamais de
+  // rejet non intercepté (V4.4 ; boutons « Mode confidentialité » et « Thème »). Rien n'est réessayé
+  // ni mis en file ici.
+  const togglePrivacy = () => repo.updateSettings({ privacyMode: !settings.privacyMode }).catch((e: unknown) => toast.error(errorMessage(e)));
+  const toggleTheme = () => repo.updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' }).catch((e: unknown) => toast.error(errorMessage(e)));
   return (
     <header className="no-print sticky top-0 z-20 border-b border-line/10 bg-bg/70 backdrop-blur-xl">
       <div className="mx-auto flex h-16 max-w-[1400px] items-center gap-1.5 px-3 sm:gap-2 sm:px-6">
@@ -177,12 +185,12 @@ function TopBar() {
         )}
         <div className="ms-auto flex items-center gap-0.5 sm:gap-1">
           <Tooltip content={settings.privacyMode ? t('shell.showAmounts') : t('shell.hideAmounts')}>
-            <Button variant="ghost" size="icon" aria-pressed={settings.privacyMode} aria-label={t('shell.privacyMode')} onClick={() => repo.updateSettings({ privacyMode: !settings.privacyMode })}>
+            <Button variant="ghost" size="icon" aria-pressed={settings.privacyMode} aria-label={t('shell.privacyMode')} onClick={togglePrivacy}>
               {settings.privacyMode ? <EyeOff className="h-5 w-5 text-cyan" /> : <Eye className="h-5 w-5" />}
             </Button>
           </Tooltip>
           <Tooltip content={settings.theme === 'dark' ? t('shell.lightTheme') : t('shell.darkTheme')}>
-            <Button variant="ghost" size="icon" className="hidden sm:inline-flex" aria-label={t('shell.toggleTheme')} onClick={() => repo.updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })}>
+            <Button variant="ghost" size="icon" className="hidden sm:inline-flex" aria-label={t('shell.toggleTheme')} onClick={toggleTheme}>
               {settings.theme === 'dark' ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
             </Button>
           </Tooltip>

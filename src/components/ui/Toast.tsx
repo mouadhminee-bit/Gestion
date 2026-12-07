@@ -90,6 +90,9 @@ function cloudErrorKey(e: unknown): MessageKey | null {
       return 'cloud.write.cacheStale';
     case 'CloudFeatureUnavailableError':
       return 'cloud.feature.unavailable';
+    case 'CloudOfflineError':
+      // V4.4 : hors ligne, consultation seule — rien n'est enregistré ni mis en file.
+      return 'cloud.offline.write';
     case 'CloudWriteDisabledError':
       return 'cloud.write.rejected';
     case 'CloudProtocolError':

@@ -29,16 +29,22 @@ export function simBrowser(options: { maxRows?: number } = {}) {
     sim,
     factory,
     storageKey,
+    /** Stockage partagé (équivalent de `localStorage`) : session du SDK, enregistrement hors ligne (V4.4). */
+    storage,
     /** Session enregistrée dans le stockage partagé (comme après une connexion). */
-    seedSession(uid: string, token = userToken(uid)) {
+    seedSession(uid: string, token = userToken(uid), options: { expired?: boolean } = {}) {
       const now = Math.floor(Date.now() / 1000);
+      // V4.4 : session au jeton d'accès EXPIRÉ (renouvelable auprès du simulateur), comme après
+      // plus d'une heure sans utilisation.
+      const refreshToken = options.expired ? `rafraichissement-${randomUUID()}` : 'rafraichissement-fictif';
+      if (options.expired) sim.refreshTokens.set(refreshToken, uid);
       store.set(
         storageKey,
         JSON.stringify({
-          access_token: token,
-          refresh_token: 'rafraichissement-fictif',
+          access_token: options.expired ? userToken(uid, { expired: true }) : token,
+          refresh_token: refreshToken,
           expires_in: 3600,
-          expires_at: now + 3600,
+          expires_at: options.expired ? now - 7200 : now + 3600,
           token_type: 'bearer',
           user: { id: uid, aud: 'authenticated', role: 'authenticated', email: `${uid.slice(0, 8)}@exemple.invalid`, app_metadata: {}, user_metadata: {}, created_at: REGISTERED_AT },
         }),
@@ -54,9 +60,10 @@ export function simBrowser(options: { maxRows?: number } = {}) {
       return raw ? (JSON.parse(raw) as { user: { id: string } }).user.id : null;
     },
     /** Nouvel onglet : vrai client Supabase sur le stockage partagé. */
-    tab() {
+    tab(options: { autoRefreshToken?: boolean } = {}) {
       const client = createClient(SIM_URL, SIM_ANON_KEY, {
-        auth: { storage, storageKey, persistSession: true, autoRefreshToken: false, detectSessionInUrl: false },
+        // V4.4 : `autoRefreshToken` comme en production (renouvellement à l'initialisation) si demandé.
+        auth: { storage, storageKey, persistSession: true, autoRefreshToken: options.autoRefreshToken ?? false, detectSessionInUrl: false },
         global: { fetch: sim.fetch },
       });
       clients.push(client);

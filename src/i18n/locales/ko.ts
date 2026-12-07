@@ -1885,6 +1885,16 @@ const ko: Messages = {
   'cloud.write.cacheStale': "변경 사항은 서버에 저장되었지만 이 기기를 업데이트하지 못했습니다. 페이지를 새로 고치세요.",
   'cloud.feature.unavailable': "이 기능은 클라우드 모드에서 아직 사용할 수 없습니다.",
   'cloud.limited': "클라우드 모드에서는 백업 복원, 데모 데이터, 첨부 파일을 아직 사용할 수 없습니다.",
+  'cloud.offline.write': "오프라인: 보기 전용입니다. 이 변경 사항은 저장되지 않았습니다. 연결이 복구되면 다시 시도하세요.",
+  'cloud.status.offlineUnverified': "오프라인 — 보기 전용. {date} 이후 세션이 확인되지 않았습니다.",
+  'cloud.status.offline': "오프라인 — 보기 전용: 연결이 복구될 때까지 변경이 거부됩니다.",
+  'cloud.status.reconnecting': "다시 연결 중: 세션을 확인하고 데이터를 업데이트하는 중…",
+  'cloud.status.unavailable': "서비스에 연결할 수 없음 — 보기 전용. 잠시 후 다시 시도하세요.",
+  'cloud.status.failed': "데이터 업데이트에 실패했습니다 — 보기 전용. 다시 시도하고, 문제가 계속되면 로그아웃하세요.",
+  'cloud.status.retry': "다시 시도",
+  'cloud.storage.notPersisted': "브라우저가 이 기기의 데이터 보존을 보장하지 않습니다. 데이터가 삭제되면 오프라인 보기를 더 이상 사용할 수 없습니다.",
+  'auth.signedOutOffline': "이 기기에서 로그아웃되었습니다. 오프라인 상태에서는 서버에서 세션을 취소할 수 없습니다.",
+  'auth.err.offlineRefused': "서비스에 연결할 수 없으며 이 기기에서는 오프라인 보기도 할 수 없습니다(마지막 확인이 너무 오래됨, 시계 불일치 또는 로컬 데이터 없음). 연결이 복구되면 다시 시도하세요.",
 };
 
 export default ko;

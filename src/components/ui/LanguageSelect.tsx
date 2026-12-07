@@ -4,7 +4,10 @@ import { useI18n } from '@/i18n/I18nProvider';
 import { t } from '@/i18n/core';
 import { Select } from './Field';
 
-/** Sélecteur de langue (noms dans leur propre langue). `onChanged` permet de persister le choix. */
+/**
+ * Sélecteur de langue (noms dans leur propre langue). `onChanged` permet de persister le choix ;
+ * s'il échoue (rejet), la langue n'est pas changée et l'appelant signale l'échec (V4.4).
+ */
 export function LanguageSelect({ onChanged, className }: { onChanged?: (lang: Lang) => void | Promise<void>; className?: string }) {
   const { lang, changeLanguage } = useI18n();
   return (
@@ -18,7 +21,11 @@ export function LanguageSelect({ onChanged, className }: { onChanged?: (lang: La
           className="ps-9"
           onChange={async (e) => {
             const next = e.target.value as Lang;
-            await onChanged?.(next);
+            try {
+              await onChanged?.(next);
+            } catch {
+              return;
+            }
             await changeLanguage(next);
           }}
         >

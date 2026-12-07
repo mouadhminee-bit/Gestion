@@ -1885,6 +1885,16 @@ const tr: Messages = {
   'cloud.write.cacheStale': "Değişikliğiniz sunucuya kaydedildi ancak bu cihaz güncellenemedi. Sayfayı yeniden yükleyin.",
   'cloud.feature.unavailable': "Bu özellik Cloud modunda henüz kullanılamıyor.",
   'cloud.limited': "Cloud modunda yedek geri yükleme, demo verileri ve ekler henüz kullanılamıyor.",
+  'cloud.offline.write': "Çevrimdışı: yalnızca görüntüleme. Bu değişiklik kaydedilmedi; bağlantı geri geldiğinde tekrar deneyin.",
+  'cloud.status.offlineUnverified': "Çevrimdışı — yalnızca görüntüleme. Oturum {date} tarihinden beri doğrulanmadı.",
+  'cloud.status.offline': "Çevrimdışı — yalnızca görüntüleme: bağlantı geri gelene kadar değişiklikler reddedilir.",
+  'cloud.status.reconnecting': "Yeniden bağlanılıyor: oturum doğrulanıyor ve veriler güncelleniyor…",
+  'cloud.status.unavailable': "Hizmete ulaşılamıyor — yalnızca görüntüleme. Birazdan tekrar deneyin.",
+  'cloud.status.failed': "Veriler güncellenemedi — yalnızca görüntüleme. Tekrar deneyin; sorun devam ederse oturumu kapatın.",
+  'cloud.status.retry': "Tekrar dene",
+  'cloud.storage.notPersisted': "Tarayıcı bu cihazdaki verilerin korunacağını garanti etmiyor: verileri silerse çevrimdışı görüntüleme artık mümkün olmaz.",
+  'auth.signedOutOffline': "Bu cihazda oturum kapatıldı; çevrimdışıyken sunucuda iptal mümkün değil.",
+  'auth.err.offlineRefused': "Hizmete ulaşılamıyor ve bu cihazda çevrimdışı görüntüleme mümkün değil (son doğrulama çok eski, saat tutarsız veya yerel veriler eksik). Bağlantı geri geldiğinde tekrar deneyin.",
 };
 
 export default tr;

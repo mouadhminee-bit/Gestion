@@ -304,10 +304,12 @@ export class CloudStorage implements StoragePort {
   /**
    * Résout le lot non confirmé : s'il a été appliqué, le cache le rattrape ; s'il ne l'a
    * pas été, le serveur l'abandonne définitivement. En cas d'échec, l'écriture est refusée.
+   * Issue (V4.4, diagnostic de la reconnexion) : `none` (aucun lot), `applied`, `abandoned`.
+   * Le lot n'est JAMAIS renvoyé : seule sa résolution est demandée (aucune double application).
    */
-  async resolveUnconfirmed(): Promise<void> {
+  async resolveUnconfirmed(): Promise<'none' | 'applied' | 'abandoned'> {
     const pending = this.unconfirmed;
-    if (!pending) return;
+    if (!pending) return 'none';
     if (!pending.result) {
       let r: unknown;
       try {
@@ -319,12 +321,13 @@ export class CloudStorage implements StoragePort {
       const res = r as { status?: unknown; changesetId?: unknown };
       if (res?.status === 'abandoned' && res.changesetId === pending.changes.changesetId) {
         this.unconfirmed = null; // ses écritures locales sont abandonnées avec lui
-        return;
+        return 'abandoned';
       }
       if (!checkCommitResult(pending.changes, r)) throw new CloudTransportError(new Error('résolution ambiguë : lot toujours non confirmé'));
       pending.result = r;
     }
     await this.applyConfirmed(pending as Required<Unconfirmed> & { result: CommitResult });
+    return 'applied';
   }
 
   /** Écritures purement locales (aucune opération serveur dans le lot) : transaction Dexie unique. */

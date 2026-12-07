@@ -37,7 +37,7 @@
 import type { ID } from '@/domain/types';
 import type { Key } from '../storage';
 import { PRIMARY_KEYS, type TableName } from '../tables';
-import { CloudCacheDB, PULL_STATE_ID, SERVER_VERSIONS_TABLE, SYNC_STATE_TABLE, XID8_TEXT, isNewerVersion } from './CloudCacheDB';
+import { CloudCacheDB, PULL_STATE_ID, SERVER_VERSIONS_TABLE, SYNC_STATE_TABLE, XID8_TEXT, isNewerVersion, type PullStateRecord } from './CloudCacheDB';
 import { CloudReadError, type CloudReadSource } from './CloudReader';
 import { CLOUD_TABLES, MappingError, deserializeRow, tableOfSql, type CloudTableName } from './mapping';
 import { keyString, type VersionConflict } from './transport';
@@ -216,7 +216,7 @@ export async function applyPulledChanges(cache: CloudCacheDB, pulled: PulledChan
   const touched = [...new Set(pulled.changes.map((c) => c.table as TableName))];
   try {
     return await cache.transaction('rw', [...touched.map((t) => cache.table(t)), cache.table(SERVER_VERSIONS_TABLE), cache.table(SYNC_STATE_TABLE)], async () => {
-      const state = await cache.syncState.get(PULL_STATE_ID);
+      const state = (await cache.syncState.get(PULL_STATE_ID)) as PullStateRecord | undefined;
       if (!state) return null;
       let applied = 0;
       for (const c of pulled.changes) {
@@ -280,6 +280,8 @@ function browserEnvironment(): SyncTriggerEnvironment | null {
  */
 export class CloudSync {
   private stopped = false;
+  /** V4.4 : déclencheurs automatiques suspendus (hors ligne, reconnexion en cours). */
+  private paused = false;
   private running: Promise<SyncOutcome> | null = null;
   private again = false;
   private detach: (() => void) | null = null;
@@ -333,7 +335,7 @@ export class CloudSync {
     const { cache, source, userId, queue } = this.options;
     if (!this.ctx.isCurrent()) return { status: 'skipped', reason: 'stopped' };
     try {
-      const state = await cache.syncState.get(PULL_STATE_ID);
+      const state = (await cache.syncState.get(PULL_STATE_ID)) as PullStateRecord | undefined;
       if (!state) return { status: 'skipped', reason: 'no_cursor' };
       const pulled = await pullChanges(source, userId, state.cursor, this.ctx, this.options.pageSize);
       return await queue.run(async () => {
@@ -355,22 +357,37 @@ export class CloudSync {
   }
 
   /**
+   * V4.4 : suspend (ou rétablit) les déclencheurs AUTOMATIQUES (premier plan, réseau, minuterie).
+   * Une demande explicite (`request`, rechargement après conflit, reconnexion) n'est pas concernée.
+   */
+  setPaused(paused: boolean): void {
+    this.paused = paused;
+  }
+
+  get isPaused(): boolean {
+    return this.paused;
+  }
+
+  /**
    * Branche les déclencheurs (D7) : retour au premier plan, retour du réseau, toutes les 50 s (R1).
    * Sans environnement navigateur (et sans environnement injecté) : aucun déclencheur.
+   * `online: false` (V4.4) : le retour du réseau est pris en charge par la reconnexion de l'espace
+   * de travail (vérification de session, chargement complet, PUIS récupération des changements).
    */
-  start(env: SyncTriggerEnvironment | null = browserEnvironment(), intervalMs = SYNC_INTERVAL_MS): void {
+  start(env: SyncTriggerEnvironment | null = browserEnvironment(), intervalMs = SYNC_INTERVAL_MS, options: { online?: boolean } = {}): void {
     if (this.stopped || this.detach || !env) return;
+    const online = options.online ?? true;
     const trigger = () => {
-      void this.request();
+      if (!this.paused) void this.request();
     };
     const onVisibility = () => {
       if (env.document.visibilityState === 'visible') trigger();
     };
-    env.target.addEventListener('online', trigger);
+    if (online) env.target.addEventListener('online', trigger);
     env.document.addEventListener('visibilitychange', onVisibility);
     const timer = env.setInterval(trigger, intervalMs);
     this.detach = () => {
-      env.target.removeEventListener('online', trigger);
+      if (online) env.target.removeEventListener('online', trigger);
       env.document.removeEventListener('visibilitychange', onVisibility);
       env.clearInterval(timer);
     };

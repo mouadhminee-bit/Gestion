@@ -1885,6 +1885,16 @@ const pt: Messages = {
   'cloud.write.cacheStale': "A sua alteração está guardada no servidor, mas este dispositivo não conseguiu atualizar-se. Recarregue a página.",
   'cloud.feature.unavailable': "Esta função ainda não está disponível no modo Cloud.",
   'cloud.limited': "No modo Cloud, o restauro de cópias de segurança, os dados de demonstração e os anexos ainda não estão disponíveis.",
+  'cloud.offline.write': "Offline: apenas consulta. Esta alteração não foi guardada; tente novamente quando a ligação for restabelecida.",
+  'cloud.status.offlineUnverified': "Offline — apenas consulta. Sessão não verificada desde {date}.",
+  'cloud.status.offline': "Offline — apenas consulta: as alterações são recusadas até a ligação voltar.",
+  'cloud.status.reconnecting': "A restabelecer a ligação: a verificar a sessão e a atualizar os dados…",
+  'cloud.status.unavailable': "Serviço inacessível — apenas consulta. Tente novamente dentro de momentos.",
+  'cloud.status.failed': "A atualização dos dados falhou — apenas consulta. Tente novamente; se o problema persistir, termine a sessão.",
+  'cloud.status.retry': "Tentar novamente",
+  'cloud.storage.notPersisted': "O navegador não garante a conservação dos dados deste dispositivo: a consulta offline deixará de ser possível se ele os apagar.",
+  'auth.signedOutOffline': "Sessão terminada neste dispositivo; a revogação no servidor não é possível offline.",
+  'auth.err.offlineRefused': "Serviço inacessível, e a consulta offline não é possível neste dispositivo (última verificação demasiado antiga, relógio incoerente ou dados locais ausentes). Tente novamente quando a ligação for restabelecida.",
 };
 
 export default pt;

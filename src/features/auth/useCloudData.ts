@@ -18,6 +18,10 @@
  *        Auth injoignable → « service injoignable » (rien n'est supprimé) ;
  *      · données incohérentes, écriture impossible → « échec du chargement », cache inchangé.
  * Aucune nouvelle tentative automatique : « Réessayer » relance un chargement complet.
+ *
+ * V4.4 : session hors ligne (`offline`) → comme `checking`/`error` : chargements invalidés, AUCUNE
+ * suppression. Chargement réussi → `onLoaded(uid)` (enregistrement d'accès hors ligne, A1 :
+ * vérification `getUser` réussie PUIS chargement complet réussi).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isTransientAuthError, withTimeout, AUTH_TIMEOUT_MS, type AuthPort } from '@/data/cloud/auth';
@@ -34,7 +38,9 @@ export type CloudDataState =
   | { readonly status: 'ready'; readonly userId: string }
   | { readonly status: 'error'; readonly userId: string; readonly message: CloudLoadMessageKey };
 
-export function useCloudData(session: CloudSessionState, port: CloudDataPort, auth: AuthPort, timeoutMs: number = AUTH_TIMEOUT_MS) {
+export function useCloudData(session: CloudSessionState, port: CloudDataPort, auth: AuthPort, timeoutMs: number = AUTH_TIMEOUT_MS, onLoaded?: (userId: string) => void) {
+  const onLoadedRef = useRef(onLoaded);
+  onLoadedRef.current = onLoaded;
   const [state, setState] = useState<CloudDataState>({ status: 'idle' });
   const [attempt, setAttempt] = useState(0);
   /** Génération du chargement en cours : tout chargement d'une génération antérieure est caduc. */
@@ -86,7 +92,10 @@ export function useCloudData(session: CloudSessionState, port: CloudDataPort, au
 
     port.load(uid, { isCurrent }).then(
       (outcome) => {
-        if (isCurrent() && outcome.status === 'loaded') setState({ status: 'ready', userId: uid });
+        if (isCurrent() && outcome.status === 'loaded') {
+          onLoadedRef.current?.(uid);
+          setState({ status: 'ready', userId: uid });
+        }
       },
       async (e: unknown) => {
         if (!isCurrent()) return;

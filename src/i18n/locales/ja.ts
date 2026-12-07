@@ -1885,6 +1885,16 @@ const ja: Messages = {
   'cloud.write.cacheStale': "変更はサーバーに保存されましたが、この端末を更新できませんでした。ページを再読み込みしてください。",
   'cloud.feature.unavailable': "この機能はクラウドモードではまだ利用できません。",
   'cloud.limited': "クラウドモードでは、バックアップの復元、デモデータ、添付ファイルはまだ利用できません。",
+  'cloud.offline.write': "オフライン：閲覧のみです。この変更は保存されていません。接続が回復してから再度お試しください。",
+  'cloud.status.offlineUnverified': "オフライン — 閲覧のみ。{date} 以降、セッションは確認されていません。",
+  'cloud.status.offline': "オフライン — 閲覧のみ：接続が回復するまで変更は受け付けられません。",
+  'cloud.status.reconnecting': "再接続中：セッションを確認し、データを更新しています…",
+  'cloud.status.unavailable': "サービスに接続できません — 閲覧のみ。しばらくしてから再度お試しください。",
+  'cloud.status.failed': "データの更新に失敗しました — 閲覧のみ。再度お試しください。問題が続く場合はログアウトしてください。",
+  'cloud.status.retry': "再試行",
+  'cloud.storage.notPersisted': "ブラウザーはこの端末のデータの保持を保証していません。データが削除されると、オフラインでの閲覧はできなくなります。",
+  'auth.signedOutOffline': "この端末からログアウトしました。オフラインのため、サーバー上での無効化はできません。",
+  'auth.err.offlineRefused': "サービスに接続できず、この端末ではオフラインでの閲覧もできません（最後の確認が古すぎる、時計が不整合、またはローカルデータがありません）。接続が回復してから再度お試しください。",
 };
 
 export default ja;

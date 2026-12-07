@@ -1885,6 +1885,16 @@ const sv: Messages = {
   'cloud.write.cacheStale': "Din ändring är sparad på servern, men den här enheten kunde inte uppdateras. Läs in sidan igen.",
   'cloud.feature.unavailable': "Den här funktionen är ännu inte tillgänglig i Cloud-läge.",
   'cloud.limited': "I Cloud-läge är återställning av en säkerhetskopia, demodata och bilagor ännu inte tillgängliga.",
+  'cloud.offline.write': "Offline: endast visning. Ändringen sparades inte; försök igen när anslutningen är tillbaka.",
+  'cloud.status.offlineUnverified': "Offline — endast visning. Sessionen har inte verifierats sedan {date}.",
+  'cloud.status.offline': "Offline — endast visning: ändringar nekas tills anslutningen är tillbaka.",
+  'cloud.status.reconnecting': "Återansluter: verifierar sessionen och uppdaterar data…",
+  'cloud.status.unavailable': "Tjänsten kan inte nås — endast visning. Försök igen om en stund.",
+  'cloud.status.failed': "Uppdateringen av data misslyckades — endast visning. Försök igen; logga ut om problemet kvarstår.",
+  'cloud.status.retry': "Försök igen",
+  'cloud.storage.notPersisted': "Webbläsaren garanterar inte att den här enhetens data sparas: offlinevisning blir omöjlig om den raderar dem.",
+  'auth.signedOutOffline': "Utloggad från den här enheten; återkallelse på servern är inte möjlig offline.",
+  'auth.err.offlineRefused': "Tjänsten kan inte nås, och offlinevisning är inte möjlig på den här enheten (senaste verifiering för gammal, felaktig klocka eller lokala data saknas). Försök igen när anslutningen är tillbaka.",
 };
 
 export default sv;

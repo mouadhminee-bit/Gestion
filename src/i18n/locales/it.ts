@@ -1885,6 +1885,16 @@ const it: Messages = {
   'cloud.write.cacheStale': "La modifica è salvata sul server, ma questo dispositivo non è riuscito ad aggiornarsi. Ricarica la pagina.",
   'cloud.feature.unavailable': "Questa funzione non è ancora disponibile in modalità Cloud.",
   'cloud.limited': "In modalità Cloud il ripristino di un backup, i dati dimostrativi e gli allegati non sono ancora disponibili.",
+  'cloud.offline.write': "Offline: sola consultazione. Questa modifica non è stata salvata; riprova quando la connessione sarà ripristinata.",
+  'cloud.status.offlineUnverified': "Offline — sola consultazione. Sessione non verificata dal {date}.",
+  'cloud.status.offline': "Offline — sola consultazione: le modifiche sono rifiutate finché la connessione non torna.",
+  'cloud.status.reconnecting': "Riconnessione: verifica della sessione e aggiornamento dei dati…",
+  'cloud.status.unavailable': "Servizio non raggiungibile — sola consultazione. Riprova tra un momento.",
+  'cloud.status.failed': "L’aggiornamento dei dati non è riuscito — sola consultazione. Riprova; se il problema persiste, esci dall’account.",
+  'cloud.status.retry': "Riprova",
+  'cloud.storage.notPersisted': "Il browser non garantisce la conservazione dei dati di questo dispositivo: se li cancella, la consultazione offline non sarà più possibile.",
+  'auth.signedOutOffline': "Disconnesso da questo dispositivo; la revoca sul server non è possibile offline.",
+  'auth.err.offlineRefused': "Servizio non raggiungibile, e la consultazione offline non è possibile su questo dispositivo (ultima verifica troppo vecchia, orologio incoerente o dati locali assenti). Riprova quando la connessione sarà ripristinata.",
 };
 
 export default it;
