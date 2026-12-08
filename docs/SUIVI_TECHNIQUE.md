@@ -2359,13 +2359,15 @@ Détail : `docs/R9_PROTOCOLE_DEV.md`, § 13. Outils et preuves dans
   - `build-dev.sh` vérifié avec une clé factice (§ 13.3).
 - **Non exécuté** : build DEV avec la vraie clé, contrôle à blanc DEV, campagne DEV.
   - Ces étapes attendent l'examen de V4.5 et une **nouvelle autorisation**.
+  - *Mise à jour du 08/12/2026 : le prérequis V45-1 est levé sur DEV (« V45-1 et campagne
+    V45-REC sur NEXORA-DEV ») ; le rejeu R9 lui-même reste à exécuter.*
   - La clé publique DEV n'a pas été lue : le dossier `local/` n'a pas été touché.
 
 ### Limites et réserves
 
 | # | Réserve | Justification | Impact | Phase | Autorisation |
 |---|---|---|---|---|---|
-| V45-1 | **Adresse de retour sur DEV et PROD** : `<origine>/?nexora_flow=recovery` doit être acceptée par la configuration Auth (même hôte que l'URL du site, ou motif de la liste des adresses autorisées) | Mesuré en local seulement (GoTrue accepte le même hôte, port ignoré). Sur DEV et PROD, la configuration distante n'a pas pu être lue | Déduction du code, non mesurée : si l'adresse est refusée, GoTrue renvoie vers l'URL du site **sans le marqueur** ; l'échange PKCE a lieu, mais l'écran « nouveau mot de passe » ne s'affiche pas et l'utilisateur est connecté sans avoir choisi de mot de passe (aucun accès indu : la session vient de son propre lien) | **Vérification préalable** : sur DEV avant la qualification distante (rejeu R9), puis sur PROD avant tout déploiement de V4.5 | Lecture de la configuration Auth DEV/PROD ; modification éventuelle de la liste des adresses autorisées |
+| V45-1 | **Adresse de retour sur DEV et PROD** : `<origine>/?nexora_flow=recovery` doit être acceptée par la configuration Auth (même hôte que l'URL du site, ou motif de la liste des adresses autorisées), et le courriel doit la transmettre | **DEV : PASS (08/12/2026), qualification réelle comprise** : configuration d'URL relevée par l'utilisateur, validation lue dans le code de GoTrue v2.199.0 (version mesurée sur DEV) et mesurée en local, modèle « Reset Password » limité à `{{ .ConfirmationURL }}`, parcours réel V45-REC **44 / 0**, SQL **10 / 0** (« V45-1 et campagne V45-REC sur NEXORA-DEV »). **PROD : configuration non lue** | DEV : aucun. PROD (déduction du code, non mesurée) : si l'adresse est refusée, GoTrue renvoie vers l'URL du site **sans le marqueur** ; l'échange PKCE a lieu, mais l'écran « nouveau mot de passe » ne s'affiche pas et l'utilisateur est connecté sans avoir choisi de mot de passe (aucun accès indu : la session vient de son propre lien) | DEV : levée. **PROD : vérification préalable à tout déploiement de V4.5** | Lecture de la configuration Auth PROD (URL du site, adresses autorisées, modèle « Reset Password ») ; modification éventuelle |
 | V45-2 | Lien utilisable **dans le navigateur de la demande** seulement, et seul le dernier lien demandé est valable | Propriété du flux PKCE (vérificateur local) ; auth-js 2.119 sans `sb_flow_id` | Message dédié affiché ; l'utilisateur refait la demande | Limite acceptée ; modèle `token_hash` = changement du modèle de courriel (configuration distante), à décider | Décision de l'utilisateur ; configuration distante |
 | V45-3 | Expiration réelle d'un lien **non mesurée** (1 h en local) | Seuls un lien altéré et un lien déjà utilisé ont été mesurés ; ils empruntent le même chemin d'erreur (déduction) | Faible | V6.2 | — |
 | V45-4 | L'écran de réinitialisation est une **barrière d'ergonomie**, pas de sécurité : il ne vaut que pour l'onglet où le lien a été ouvert ; un autre onglet, ou une réouverture après fermeture, ouvre l'espace avec la même session | La session vient du lien reçu par l'utilisateur lui-même (preuve de possession de l'adresse) | Aucun accès indu ; l'utilisateur peut rester sans mot de passe connu | Limite acceptée | — |
@@ -2513,9 +2515,9 @@ push, déploiement ni accès à DEV, PROD ou Supabase distant).
   - ordre du tableau des réserves rétabli.
 - **Code = build qualifié = archive (mesuré)** :
   - empreinte du code hors `docs/` inchangée (`0c95f547…`) ;
-  - les 349 fichiers hors documentation de l'archive `28263444…` sont identiques à l'espace de
-    travail, et aucun fichier n'est en plus ou en moins ; seuls les deux documents modifiés
-    depuis diffèrent ;
+  - 349 des 351 fichiers de l'archive `28263444…` sont identiques à l'espace de travail, et aucun
+    fichier n'est en plus ou en moins ; seuls les deux documents modifiés depuis diffèrent (les
+    319 fichiers hors `docs/` sont tous identiques) ;
   - nouveau build de contrôle identique octet pour octet au build qualifié
     (`CloudApp-BMBPBduG.js`, 85 fichiers).
 - **Dépôt** :
@@ -2526,30 +2528,148 @@ push, déploiement ni accès à DEV, PROD ou Supabase distant).
   - commits V4.4 (`364309a`, `33800f8`, `60bb7ff`) ancêtres intacts de HEAD, `git fsck` sans
     erreur ;
   - `PLAN_DIRECTEUR_V1.md` non modifié.
-- **Commit V4.5 préparé, non créé** : il attend l'accord de l'utilisateur.
+- **Commit V4.5 préparé, non créé** : il attend l'accord de l'utilisateur. *(Créé ensuite sur
+  autorisation : `8cba568`, voir « V45-1 et campagne V45-REC sur NEXORA-DEV ».)*
+
+### V45-1 et campagne V45-REC sur NEXORA-DEV (08/12/2026)
+
+**Cadre.** Autorisations explicites et successives de l'utilisateur :
+- lecture et vérification de la configuration Auth de DEV (V45-1) ;
+- lecture du modèle « Reset Password » ;
+- préparation, puis exécution d'une campagne ciblée avec le jeton
+  `AUTORISATION-V45-RECUPERATION-NEXORA-DEV`, distinct de celui de R9.
+
+Aucune modification de configuration, aucun accès à PROD, aucun rejeu R9, aucun commit pendant
+ces étapes.
+
+**Versionnement préalable.** Commit V4.5 `8cba568` (parent `60bb7ff`), créé sur autorisation : 42
+fichiers, identiques aux empreintes préparées ; empreinte du code hors `docs/` `0c95f547…`. Commit
+local, non poussé à cette date.
+
+**1. Configuration Auth de DEV (V45-1).**
+- **Lecture** : aucun jeton de gestion Supabase dans l'environnement. `GET /auth/v1/settings` (clé
+  `anon`) ne contient aucun réglage d'URL (mesuré). Les réglages d'URL ont été **relevés par
+  l'utilisateur** dans le tableau de bord :
+  - URL du site : l'adresse du Codespace de développement (port 5173) ;
+  - adresses autorisées : `https://<codespace>-5173.app.github.dev/**` et `http://localhost:5173/**`.
+- **Version de l'Auth DEV** : GoTrue **v2.199.0** (mesuré, `/auth/v1/health`).
+- **URL de retour de V4.5** (code) : origine + chemin (`/`, `HashRouter`) + `?nexora_flow=recovery`,
+  soit `http://localhost:5173/?nexora_flow=recovery` (local, R9, V45-REC) ou
+  `https://<codespace>-5173.app.github.dev/?nexora_flow=recovery` (Codespaces).
+- **Validation par GoTrue v2.199.0** (code source lu : `IsRedirectURLValid`, `GetReferrer`,
+  `prepPKCERedirectURL`) :
+  - même validation à la demande (`/recover`) et au clic (`/verify`) ;
+  - repli sur l'en-tête `Referer`, puis sur l'URL du site ;
+  - motifs comparés à l'URL complète, paramètres compris, fragment exclu ;
+  - `code` ajouté aux paramètres existants.
+- **Mesure locale de cette validation** (code copié tel quel, `gobwas/glob v0.2.3`) : les deux URL
+  sont acceptées, avec le marqueur et avec `code` ; un autre port, un autre Codespace, le
+  Codespace en `http` et un hôte piégé sont refusés ; le marqueur est conservé après l'ajout du
+  code.
+- **Modèle « Reset Password »** (copie de l'utilisateur) : objet « Reset your password », un seul
+  lien `{{ .ConfirmationURL }}`, ni `{{ .SiteURL }}` ni `{{ .TokenHash }}`.
+- **Dépendance** : l'URL du site désigne le Codespace actuel. S'il est supprimé ou renommé, l'URL du
+  site et son motif devront être mis à jour (sans effet sur `localhost:5173`).
+
+**2. Campagne V45-REC (exécutée et mesurée le 08/12/2026, 23:11 UTC).**
+- **Outils** : `/workspaces/nexora-n2/v4-5/v45-recuperation-dev/` (protocole `PROTOCOLE.md`),
+  dérivés de `r9-rejeu/scripts/` ; `r9-dev/` et `r9-rejeu/` ne sont pas modifiés.
+- **Garde-fou**, appliqué avant chaque envoi ; un blocage arrête la campagne :
+  - 1 `recover` au plus, avec le retour **exact** marqué ;
+  - 1 lien de confirmation et 1 lien `recovery` au plus, 2 échanges PKCE ;
+  - 1 `PUT /auth/v1/user` au plus, **mot de passe seul** ;
+  - 1 `logout?scope=others` au plus, **après** un PUT réussi ;
+  - `scope=global`, toute écriture de données et tout autre compte : bloqués.
+- **Répétition locale préalable** : campagne **41 / 0**, SQL **11 / 0** ; refus avant réseau
+  **20 / 20** ; garde-fous injectés **12 / 12** ; build DEV à clé factice et contrôle à blanc
+  **5 / 5**.
+- **Build DEV**, correspondance avec le code qualifié :
+  - construit depuis l'archive `28263444…`, dont les 319 fichiers hors `docs/` sont **identiques au
+    commit `8cba568`** (vérifié fichier par fichier) ;
+  - reproductible (deux constructions identiques, 85 fichiers), seule URL intégrée NEXORA-DEV ;
+  - module `CloudApp-DKn_2RwZ.js`, empreinte de la liste `7692c17a…`. Le nom diffère du build local
+    `CloudApp-BMBPBduG.js` parce que l'URL et la clé intégrées diffèrent ;
+  - build servi identique (85 / 85) ; contrôle à blanc **5 / 5**, sans connexion.
+- **Résultat : navigateur 44 / 0, SQL 10 / 0.**
+
+| Étape | Mesuré sur DEV |
+|---|---|
+| Préalables | GoTrue v2.199.0 ; Mailtrap lisible |
+| Inscription du compte dédié | Défi S256, retour `localhost:5173/` ; lien de confirmation `type=signup`, jeton `pkce_` ; session ouverte, puis déconnexion locale (204) |
+| Second appareil | Connecté avec le mot de passe initial |
+| Demande | 1 `POST /recover`, défi S256, retour `http://localhost:5173/?nexora_flow=recovery` ; message neutre ; vérificateur `/recovery` dans ce navigateur |
+| Courriel, avant ouverture | Objet « Reset your password » ; **un seul lien**, vers `/auth/v1/verify` ; `type=recovery` ; jeton `pkce_` ; `redirect_to` **exact**, marqueur compris |
+| Ouverture du lien | Retour avec `code` **et** le marqueur, sans jeton dans l'adresse ; échange PKCE 200 (83 ms) ; code et marqueur retirés **3 ms avant** le montage du routeur ; écran « Choisir un nouveau mot de passe » ; **aucune** requête de données ; écran conservé à l'actualisation |
+| Enregistrement | Confirmation différente refusée sans envoi ; `PUT /auth/v1/user` 200, **puis** `logout?scope=others` 204 ; espace ouvert, session courante conservée ; message de confirmation affiché ; données lues seulement après |
+| Révocation et mots de passe | Second appareil : vérification de session **403**, retour à la connexion, session et cache supprimés, aucune requête de données ; ancien mot de passe refusé (**400**) ; nouveau accepté ; déconnexion finale 204 |
+| Fin | 0 requête bloquée, plafonds respectés, 0 erreur JavaScript, module Cloud attendu |
+
+- **Inchangé hors du compte dédié** (relevés SQL en lecture seule, avant et après) :
+  - 9 comptes (empreinte), dont les 8 comptes connus (empreintes de leurs données) ;
+  - `R9DEV` (`a549ea6a…`), ligne identique, dernière connexion comprise, et son inventaire
+    (41 lignes) ;
+  - 6 sessions (empreinte) ;
+  - 295 lignes métier (empreinte) ;
+  - schéma : 20 lignes de structure, identiques à la référence T5 ;
+  - totaux : utilisateurs 9 → 10, sessions 6 → 6, jetons actifs 6 → 6, flux PKCE 0 → 0.
+- **État final du compte dédié** `v45rec-…` (`d492b489…`) : confirmé, 1 identité, 0 session,
+  0 jeton actif, 0 flux PKCE en attente, 0 lot ; jeton de récupération consommé ;
+  `recovery_sent_at` remis à NULL par `UpdatePassword` (code de GoTrue v2.199.0 lu ; mesuré en
+  local) ; 1 ligne `profiles`. Le journal d'audit de l'Auth n'est pas conservé en base sur DEV :
+  ce critère n'y est pas applicable (en local : 1 `user_recovery_requested`, 1
+  `user_updated_password`).
+- **Compte dédié, après le test** :
+  - identifiants dans `v45-recuperation-dev/compte/compte-v45rec-dev.env` (mode 600, hors du
+    dépôt, hors des manifestes), avec `ETAT=reinitialise` et le **nouveau** mot de passe seul ;
+  - compte réservé aux qualifications du parcours de récupération (V6.2 : V45-3, V45-9), jamais
+    utilisé pour R9 ni pour des données ;
+  - sans effet sur le rejeu R9 : préfixe `v45rec-`, aucune session ; la phase 0 de R9 ne compte
+    que les comptes `r9dev-` ;
+  - suppression éventuelle : décision de l'utilisateur (modification de données DEV).
+- **Preuves** : `v45-recuperation-dev/campagne/` (manifeste `campagne/SHA256SUMS`, 8 fichiers) ;
+  journal enchaîné `preparation/execution-dev.out` ; manifeste global du dossier. **Aucun secret**
+  dans les sorties : adresse et mots de passe du compte, clé `anon`, mot de passe SQL, jeton
+  Mailtrap et jetons `pkce_` contrôlés, 0 occurrence. Le lien est consigné avec son jeton masqué.
+- **Non couvert** :
+  - PROD ;
+  - l'expiration réelle d'un lien (V45-3) ;
+  - le réglage « changement de mot de passe sécurisé » de DEV (V45-9), non lu. Le PUT a été accepté
+    sans nonce sur une session de moins de 24 h, ce que GoTrue v2.199.0 permet même avec ce réglage
+    actif (code lu) : la mesure ne tranche pas V45-9.
+
+**Conclusion.** **V45-1 : PASS sur DEV**, qualification réelle comprise. **V45-REC : PASS.** Le
+parcours « Mot de passe oublié » de V4.5 est qualifié de bout en bout sur NEXORA-DEV. Aucun autre
+compte, aucune donnée métier et aucun élément du schéma n'ont changé.
 
 ### Verdict
 
-**Développement et qualification locale de V4.5 : terminés, sans défaut ouvert de l'application.**
-- Les deux éléments de la ligne V4.5 du plan directeur sont livrés et mesurés en navigateur réel
-  sur la pile locale :
-  - mot de passe oublié et réinitialisation ;
-  - section « Compte » (changement de mot de passe, déconnexion de tous les appareils).
-- P56 est traité côté application.
-- Garanties antérieures préservées, mesurées sur le code V4.5 :
-  - V3.7 (`CloudBoot.test.ts` inchangé ; vrai PKCE local en R9 : code retiré avant le routeur) ;
-  - V4.2, V4.3, V4.4 (suite complète ; 137 contrôles navigateur V4.4 sans échec, mesurés sur le
-    build avant la revue, dont le module `CloudApp` est identique au build final).
+**État de V4.5 au 08/12/2026, après V45-REC.**
+- **Développement et qualification locale : terminés, sans défaut ouvert de l'application.**
+  - Les deux éléments de la ligne V4.5 du plan directeur sont livrés et mesurés en navigateur réel
+    sur la pile locale : mot de passe oublié et réinitialisation ; section « Compte »
+    (changement de mot de passe, déconnexion de tous les appareils).
+  - P56 est traité côté application.
+  - Garanties antérieures préservées, mesurées sur le code V4.5 : V3.7 (`CloudBoot.test.ts`
+    inchangé ; vrai PKCE local en R9 : code retiré avant le routeur) ; V4.2, V4.3, V4.4 (suite
+    complète ; 137 contrôles navigateur V4.4 sans échec, mesurés sur le build avant la revue,
+    dont le module `CloudApp` est identique au build final).
+- **Versionnement** : commit `8cba568`, local, non poussé à cette date.
+- **V45-1 : PASS sur DEV**, qualification réelle comprise ; **V45-REC : PASS** (navigateur
+  44 / 0, SQL 10 / 0).
 
-**V4.5 n'est PAS déclarée clôturée.** Deux critères restent ouverts. Ils ne relèvent pas d'un
-défaut corrigible en local : ils exigent un accès distant que la mission exclut.
-1. **R9** : le parcours V3.7 sur NEXORA-DEV doit être rejoué sur le code V4.5 (risque R9 du
-   cadrage V4.0, arbitrage A). Le rejeu est prêt et répété en local. Son exécution exige la
-   nouvelle autorisation `AUTORISATION-R9-NEXORA-DEV-V45`.
-2. **V45-1** : l'Auth de DEV, puis celle de PROD, doit accepter l'adresse de retour de la
-   réinitialisation. Cela demande une lecture de configuration distante, autorisée.
+**V4.5 n'est PAS déclarée clôturée.** Un critère de clôture reste ouvert :
+1. **R9** (réserve V45-8) : le parcours V3.7 sur NEXORA-DEV doit être rejoué sur le code V4.5
+   (risque R9 du cadrage V4.0, arbitrage A). Le rejeu est prêt et répété en local ; son prérequis
+   V45-1 est levé sur DEV. Son exécution exige l'autorisation `AUTORISATION-R9-NEXORA-DEV-V45`.
 
-Les autres réserves (V45-2 à V45-7, V45-9, V45-10) sont des limites acceptées ou des transferts de phase, sans
-effet sur la clôture. Aucune migration, aucune dépendance modifiée, aucun commit ; HEAD `60bb7ff`.
-Preuves : `/workspaces/nexora-n2/v4-5/` (manifeste `SHA256SUMS`). En attente de l'examen de
-l'utilisateur.
+**Avant tout déploiement de V4.5 en PROD** (hors critères de clôture) : V45-1 sur PROD (lecture de
+la configuration Auth de PROD).
+
+**Réserves maintenues :**
+- **affectées à V6.2, non résolues** : V45-5 (P56 côté serveur) et V45-9 (vérification du mot de
+  passe actuel côté serveur, avec le contrôle du réglage `secure_password_change`) ;
+- **limites acceptées** : V45-2, V45-3, V45-4, V45-6, V45-7, V45-10.
+
+Aucune migration, aucune dépendance modifiée. Preuves : `/workspaces/nexora-n2/v4-5/` (manifeste
+`SHA256SUMS`) et `/workspaces/nexora-n2/v4-5/v45-recuperation-dev/` (manifestes propres). En attente
+de la décision de l'utilisateur sur le rejeu R9.

@@ -10,6 +10,11 @@ R9 sur le code V4.5 est **préparé et répété en local, mais non exécuté su
 exécution attend l'examen de V4.5 par l'utilisateur et une **nouvelle autorisation**
 (`AUTORISATION-R9-NEXORA-DEV-V45`).
 
+**Mise à jour du 08/12/2026 (V45-REC).** V4.5 est versionnée par le commit local `8cba568`. La
+réserve V45-1 est **levée sur DEV** : lecture de la configuration, puis campagne distincte
+**V45-REC** (parcours réel de réinitialisation, navigateur 44 / 0, SQL 10 / 0, § 13.6). Le rejeu
+de R9 reste **non exécuté** et attend toujours l'autorisation `AUTORISATION-R9-NEXORA-DEV-V45`.
+
 ## 1. Définition originale de R9
 
 **Source : cadrage technique V4.0 du 22/11/2026**, tableau « Risques », § 4. Ce cadrage figure
@@ -601,7 +606,8 @@ modifiés** : le rejeu travaille sur des copies, dans `/workspaces/nexora-n2/v4-
   (§ 11.3) : aucun garde-fou n'a été assoupli. Les 4 lots de R9-3 restent conformes, puisque la
   vérification ne crée aucun lot.
 - `recover` et `PUT /auth/v1/user` restent **bloqués** par le garde-fou : R9 ne teste pas la
-  réinitialisation sur DEV (voir § 13.5).
+  réinitialisation sur DEV. Elle a été qualifiée par la campagne distincte V45-REC (§ 13.5,
+  § 13.6).
 
 ### 13.2 Outils (copies adaptées)
 
@@ -655,9 +661,12 @@ technique, « Revue technique »). La répétition n'a donc pas été refaite. L
 Prérequis :
 - **réserve V45-1 vérifiée sur DEV** (lecture de la configuration Auth, autorisation distincte) :
   vérification préalable à la qualification distante, puis à refaire sur PROD avant tout
-  déploiement (§ 13.5) ;
+  déploiement (§ 13.5). *Satisfait le 08/12/2026 : V45-1 PASS sur DEV (§ 13.6) ; PROD reste à
+  vérifier avant tout déploiement* ;
 - **décision** sur le versionnement : construire depuis l'archive `v4-5/sources/` (code qualifié)
-  ou depuis un commit V4.5 reproduisant ses empreintes ;
+  ou depuis un commit V4.5 reproduisant ses empreintes. *Satisfait : commit `8cba568` ; les 319
+  fichiers hors `docs/` de l'archive `28263444…` lui sont identiques (vérifié fichier par
+  fichier). `build-dev.sh` construit depuis cette archive, comme V45-REC* ;
 - **clé publique DEV** dans `SUPABASE_ANON_KEY`, accès **Mailtrap** (lecture), mot de passe de
   lecture SQL (`SUPABASE_DB_PASSWORD`), fournis par l'utilisateur ;
 - **jeton** `AUTORISATION-R9-NEXORA-DEV-V45`.
@@ -691,4 +700,44 @@ V4.4 inchangé, `last_sign_in_at` de S2 mis à jour.
 
   Ces deux possibilités demandent une autorisation distincte. **Rien n'est préparé** pour la
   seconde.
+
+  *Tranché le 08/12/2026 : les deux ont été faites, la seconde **hors de R9**. La configuration a
+  été lue (relevé de l'utilisateur), puis le parcours a été qualifié par la campagne distincte
+  V45-REC, avec ses propres outils, son jeton et son compte dédié. Le garde-fou de R9 **n'est pas
+  modifié** : `recover` et `PUT /auth/v1/user` y restent bloqués (§ 13.6). V45-1 : PASS sur DEV ;
+  PROD à vérifier avant tout déploiement.*
 - **Sort du compte `R9DEV` de V4.4** (décision A6) : conservé ; le rejeu en tient compte.
+
+### 13.6 Campagne V45-REC sur NEXORA-DEV (08/12/2026) et effet sur le rejeu
+
+**Fait, mesuré.** Campagne distincte de R9, exécutée sur autorisation explicite le 08/12/2026
+(23:11 UTC), avec le jeton `AUTORISATION-V45-RECUPERATION-NEXORA-DEV` (le jeton R9 y est refusé).
+Le détail figure dans le suivi technique, « V45-1 et campagne V45-REC sur NEXORA-DEV ».
+- **Outils et preuves** : `/workspaces/nexora-n2/v4-5/v45-recuperation-dev/` (protocole
+  `PROTOCOLE.md`, manifestes `SHA256SUMS`, preuves de campagne dans `campagne/`). Ce sont des
+  copies dérivées de `r9-rejeu/scripts/` ; `r9-dev/` et `r9-rejeu/` ne sont **pas modifiés**.
+- **Build DEV** : construit depuis l'archive `28263444…` (319 fichiers hors `docs/` identiques au
+  commit `8cba568`), reproductible, 85 fichiers, module `CloudApp-DKn_2RwZ.js`.
+- **Résultat : navigateur 44 / 0, SQL 10 / 0.** Le parcours réel est qualifié de bout en bout :
+  - courriel « Reset your password » avec un seul lien `type=recovery`, jeton `pkce_` et
+    `redirect_to` exact ;
+  - retour avec `code` et marqueur, puis échange PKCE 200 ; code et marqueur retirés avant le
+    routeur ;
+  - `PUT /auth/v1/user` 200, puis `logout?scope=others` 204 ; second appareil révoqué (403) ;
+  - ancien mot de passe refusé, nouveau accepté.
+- **Inchangé** : `R9DEV` (`a549ea6a…`), dernière connexion et inventaire (41 lignes) compris ; les
+  8 comptes connus ; les comptes, sessions et données hors compte dédié ; le schéma (identique à
+  la référence T5).
+- **Compte dédié** `v45rec-…` (`d492b489…`) : conservé, sans session, ni jeton actif, ni donnée
+  métier ; identifiants hors dépôt (`v45-recuperation-dev/compte/`, mode 600).
+
+**Effet sur le rejeu R9.** Déduction, tirée de la lecture des outils du rejeu ; non mesurée :
+- **Phase 0** : elle ne compte que les comptes `r9dev-` (`r9dev=1`) et exige que `R9DEV` n'ait ni
+  session ni jeton. Le compte `v45rec-` ne modifie aucune de ces conditions : elle reste
+  satisfaite.
+- **Comparaisons** : elles portent sur un relevé avant et un relevé après la campagne R9. Le compte
+  `v45rec-` figure dans les deux relevés, et dans l'empreinte « hors R9 » de chacun. Il doit
+  rester inchangé pendant R9.
+- **Volumes** : DEV compte désormais **10** utilisateurs, et non 9 ; le rejeu en ajoutera un
+  onzième (`r9dev-…`).
+- **Aucun outil du rejeu n'est à modifier** ; le jeton et la procédure du § 13.4 sont inchangés.
