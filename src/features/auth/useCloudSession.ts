@@ -267,5 +267,30 @@ export function useCloudSession(auth: AuthPort, timeoutMs: number = AUTH_TIMEOUT
     }
   }, [auth, timeoutMs, setState, offline]);
 
-  return { state, retry, signOut };
+  /**
+   * V4.5 — déconnexion de TOUTES les sessions de l'utilisateur (`scope: 'global'`, tous appareils,
+   * celui-ci compris). Le SDK révoque d'abord sur le serveur, puis seulement supprime la session de
+   * cet appareil : sans réseau, rien n'est supprimé ni révoqué et une erreur est rendue (jamais de
+   * succès apparent). Les autres appareils perdent l'accès à leur prochaine vérification (P56).
+   */
+  const signOutEverywhere = useCallback(async (): Promise<AuthMessageKey | null> => {
+    userSignOut.current = true;
+    const before = stateRef.current;
+    const endedUserId = before.status === 'signedIn' || before.status === 'offline' ? before.user.id : undefined;
+    try {
+      const { error } = await withTimeout(auth.signOut({ scope: 'global' }), timeoutMs);
+      if (error) {
+        userSignOut.current = false;
+        return authMessageKey(error);
+      }
+      offline?.clear();
+      setState({ status: 'signedOut', endedUserId, notice: 'auth.signedOutEverywhere' });
+      return null;
+    } catch (e) {
+      userSignOut.current = false;
+      return authMessageKey(e);
+    }
+  }, [auth, timeoutMs, setState, offline]);
+
+  return { state, retry, signOut, signOutEverywhere };
 }

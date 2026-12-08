@@ -423,7 +423,7 @@ Point consigné pendant la validation fonctionnelle :
 
 | # | Point | Statut | Lot |
 |---|---|---|---|
-| P56 | **Jeton d'accès accepté après la déconnexion** (constat C2, 23/11/2026) : après `logout` (`scope=local`, HTTP 204), GoTrue refuse l'ancien jeton (`/auth/v1/user` : 403 `session_not_found`), mais **PostgREST l'accepte encore** (`/rpc/pull_changes` : HTTP 200) jusqu'à son expiration, car il ne vérifie que la signature. Comportement normal de Supabase ; durée de vie du jeton d'accès sur DEV non vérifiée (1 heure par défaut). La révocation supprime la session et ses jetons de renouvellement, pas le jeton d'accès déjà émis | ouvert, non bloquant (aucune correction faite) | à prendre en compte avec la déconnexion hors ligne (décision A1-c', V4.4) et la sécurité du compte (V4.5) |
+| P56 | **Jeton d'accès accepté après la déconnexion** (constat C2, 23/11/2026) : après `logout` (`scope=local`, HTTP 204), GoTrue refuse l'ancien jeton (`/auth/v1/user` : 403 `session_not_found`), mais **PostgREST l'accepte encore** (`/rpc/pull_changes` : HTTP 200) jusqu'à son expiration, car il ne vérifie que la signature. Comportement normal de Supabase ; durée de vie du jeton d'accès sur DEV non vérifiée (1 heure par défaut). La révocation supprime la session et ses jetons de renouvellement, pas le jeton d'accès déjà émis | **atténué côté application (V4.5, 08/12/2026)** : session vérifiée auprès de l'Auth avant chaque écriture et chaque page de `pull_changes` (fenêtre de fraîcheur 5 s) ; session refusée → aucun envoi, déconnexion locale et suppression du cache. Le jeton reste accepté par PostgREST en requête directe jusqu'à son expiration : **contrôle côté serveur ouvert** | V4.5 (fait, côté application) ; **V6.2** (côté serveur) |
 
 État global : **V4.1** : migration M9 appliquée sur DEV, contrôles après application conformes,
 **validation fonctionnelle sur DEV réalisée (P55 levé, réserve > 1 000 lignes)** ;
@@ -2163,3 +2163,393 @@ mesurée : la production n'est pas redéployée, puisqu'elle se publie depuis sa
 (`AUDIT_LOT1_CLOUD.md`, D10 ; `CODESPACES.md`, § 7). Un éventuel déploiement de branche dépend
 d'un réglage Netlify qui n'a pas pu être vérifié (tableau de bord inaccessible). Aucun accès à
 DEV ni à PROD, aucune modification de Supabase. V4.5 n'est pas commencée.
+
+## Plan directeur V1 — V4.5 : gestion du compte utilisateur, développement et qualification locale (08/12/2026)
+
+**Cadre.** Mission **exclusivement locale** : aucun commit, push, rebase, déploiement, accès à
+NEXORA-DEV ou à PROD, migration, ni modification de la configuration Supabase distante. HEAD
+initial `60bb7ff`. Ligne du plan directeur V1 : « **V4.5 Compte** : mot de passe oublié et
+réinitialisation, section « Compte » dans les paramètres ». Le point **P56** (jeton d'accès
+révoqué) est traité dans cette phase (transfert de la réserve 7 de V4.4). Aucune migration, aucune
+dépendance modifiée ; SDK figé à 2.119.0. Preuves hors du dépôt : `/workspaces/nexora-n2/v4-5/`.
+
+### Architecture
+
+**Mot de passe oublié et réinitialisation** (`auth.ts`, `authCallback.ts`, `PasswordRecovery.tsx`,
+`AuthScreen.tsx`, `CloudApp.tsx`).
+- Lien « Mot de passe oublié ? » sous le formulaire de connexion. La demande
+  (`resetPasswordForEmail`, flux PKCE) affiche **toujours le même message neutre**, que l'adresse
+  existe ou non : aucune énumération des comptes. *(Correction de la revue du 08/12/2026 : un refus
+  `over_email_send_rate_limit` du service, propre à un compte existant redemandé trop tôt, reçoit
+  lui aussi ce message neutre ; voir « Revue technique ».)*
+- Adresse de retour : `<origine><chemin>?nexora_flow=recovery`. Le marqueur sert **uniquement**
+  à choisir le message en cas d'échec et à prendre l'abonnement `PASSWORD_RECOVERY`. Il n'ouvre
+  rien à lui seul : sans échange PKCE réussi, aucune session.
+- Retour du lien : l'ordre V3.7 est inchangé. L'échange PKCE a lieu pendant `initialize`, et le
+  code **et** le marqueur sont retirés de l'adresse **avant** le montage du routeur.
+  - `CloudBoot` ne s'abonne aux événements d'authentification que si l'adresse porte le code
+    **et** le marqueur. Les autres démarrages, dont le test V3.7 « aucun abonnement pendant
+    l'initialisation », sont strictement inchangés.
+  - Messages dédiés :
+    - « lien invalide, expiré ou déjà utilisé » ;
+    - « ouvrez le lien dans le navigateur de la demande » (vérificateur PKCE absent).
+- Session de réinitialisation : écran « Choisir un nouveau mot de passe » **à la place de
+  l'espace**, **dans l'onglet où le lien a été ouvert**. Dans cet onglet, aucune donnée n'est
+  chargée ni affichée avant l'enregistrement. La session ouverte par le lien est une session
+  normale, stockée par le SDK : un autre onglet de l'application, ou une réouverture après la
+  fermeture de l'onglet, ouvre l'espace sans nouveau mot de passe (réserve V45-4).
+  - L'état « réinitialisation en attente » (identifiant de l'utilisateur seul) est gardé dans
+    `sessionStorage` (`nexora.recoveryPending`) : une actualisation conserve l'écran.
+  - Après l'enregistrement : `updateUser`, puis déconnexion des **autres** sessions
+    (`scope: 'others'`), puis ouverture de l'espace.
+  - « Annuler » ferme la session ouverte par le lien.
+- Écart avec le SDK constaté et pris en compte : auth-js 2.119 gère plusieurs flux PKCE.
+  - Le vérificateur de réinitialisation est stocké avec le suffixe `/recovery` (mesuré).
+  - `sb_flow_id` n'est **pas** ajouté à l'adresse de retour, l'option expérimentale étant
+    inactive (mesuré).
+  - Le **dernier** lien demandé dans un navigateur est donc le seul utilisable dans ce navigateur.
+
+**Section « Compte » des Réglages** (`Settings.tsx`, `CloudAccountCard`).
+- Adresse du compte.
+- Changement de mot de passe : mot de passe actuel, nouveau, confirmation.
+  - Le mot de passe actuel est **vérifié par une connexion sur un client jetable**
+    (`passwordCheck.ts`, stockage en mémoire, déconnexion `local` de ce seul client). Le serveur
+    ignore `current_password` quand la réauthentification est désactivée : sans cette vérification,
+    une session laissée ouverte suffirait à changer le mot de passe.
+  - Contrôles avant envoi : champs requis, confirmation, nouveau ≠ actuel. La longueur minimale
+    et la robustesse sont décidées par le service (`weak_password`), comme à l'inscription.
+  - Cette vérification est **applicative** : le service ne l'impose pas. Une personne qui détient
+    le jeton d'accès peut appeler `PUT /auth/v1/user` directement (réserve V45-9).
+  - Le client jetable affiche dans la console l'avertissement « Multiple GoTrueClient
+    instances » du SDK (avertissement, pas une erreur ; stockage distinct, aucune diffusion entre
+    onglets).
+  - Après le succès, les autres sessions sont fermées (`scope: 'others'`) et la session courante
+    est conservée.
+- « Se déconnecter de tous les appareils » (`scope: 'global'`, confirmation demandée). Le SDK
+  révoque sur le serveur **avant** d'effacer la session locale : sans réseau, rien n'est effacé et
+  une erreur est affichée.
+- Hors ligne (espace de démarrage hors ligne, ou session passée hors ligne) : gestion du compte
+  **désactivée avec explication** ; la déconnexion de l'appareil reste proposée.
+
+**P56 — jeton d'accès révoqué** (`cloudWorkspace.ts`).
+- Constat inchangé : PostgREST ne vérifie que la signature du jeton et l'accepte jusqu'à son
+  expiration, même après révocation de la session (constaté de nouveau en V4.5).
+- **Correction côté application** : vérification de la session auprès de l'Auth (`getUser`) :
+  - **avant chaque écriture** (garde `requireSession`, en phase « en ligne ») ;
+  - **avant chaque page de récupération** (`guardSource` : `pull_changes`).
+- Vérifications dédoublonnées, avec une fenêtre de fraîcheur de **5 s comptée depuis l'envoi**
+  (`SESSION_CHECK_FRESH_MS`). La reconnexion force une vérification neuve.
+- Session refusée :
+  - l'erreur `CloudSessionEndedError` est levée et **aucun lot n'est envoyé** ;
+  - la synchronisation est arrêtée ;
+  - la déconnexion locale (`verifySessionUser`) puis la suppression du cache (D6) suivent ;
+  - message « session fermée : rien n'a été enregistré ».
+- Vérification impossible (service injoignable) : `CloudOfflineError`, puis passage hors ligne et
+  reconnexion ordonnée (V4.4).
+- Un appareil inactif détecte la révocation à la synchronisation périodique suivante. Mesuré :
+  45 s en navigateur, pour une période de 60 s.
+
+### Tests applicatifs
+
+- `npm run typecheck` : OK. `npm run build` : OK.
+- `npx vitest run` : **78 fichiers, 2 141 / 2 141** après la revue (2 138 avant ; référence
+  V4.4 : 75 / 2 080). Il y a 61
+  tests de plus, répartis en 3 fichiers nouveaux :
+  - `account.test.ts` (18) : saisies, demande et réinitialisation avec le vrai SDK
+    (vérificateur `/recovery`, pas de `sb_flow_id`), changement de mot de passe, vérificateur
+    jetable sur doubles et sur le simulateur ;
+  - `sessionGuard.test.ts` (17) : vérification de session, gardes, intégration HTTP sur le
+    simulateur PostgREST (révocation, déconnexion globale, `pull` gardé, service injoignable,
+    fenêtre de fraîcheur, cache intact avant D6) ;
+  - `AccountManagement.test.ts` (26, jsdom) : parcours complets dans la vraie `CloudApp`.
+- Le simulateur PostgREST (`postgrestSimulator.ts`) gagne :
+  - la révocation par `logout?scope=global` ;
+  - `recover` : 200 pour une adresse inconnue ; pour un compte existant redemandé avant
+    l'intervalle `recoverMinIntervalMs`, 429 `over_email_send_rate_limit`, comme GoTrue (ajout de
+    la revue) ;
+  - les mots de passe par compte ;
+  - `PUT /auth/v1/user` (`weak_password`, `same_password`).
+- **Évolution assumée de 6 tests V4.4** (`cloudConnectivity.test.ts`). Les journaux attendus
+  comportent désormais la vérification de session avant l'écriture, et une session refusée
+  produit `CloudSessionEndedError` au lieu d'une erreur d'écriture générique. Aucune assertion
+  de comportement V4.4 n'est retirée.
+- Les tests V3.7 (`CloudBoot.test.ts` notamment) sont **inchangés et passent**.
+
+### Qualification en navigateur réel (pile locale, Chromium)
+
+Build Cloud local `CloudApp-Cr6Ji0cA.js` (code **avant** la revue technique), GoTrue v2.197.0
+local, courriels lus dans Mailpit. Correspondance avec le build final `CloudApp-BMBPBduG.js` : voir
+« Correspondance des résultats avec le build final » dans « Revue technique ».
+Comptes **fictifs** créés sur la pile locale uniquement. Banc
+`v4-5/scripts/v45-navigateur.cjs`, résultat
+`v4-5/resultats/v45-navigateur-2026-12-08T0108Z.json` : **63 PASS / 0 FAIL**.
+- **R1–R8, réinitialisation** :
+  - message neutre ;
+  - adresse de retour marquée ;
+  - vérificateur conservé dans ce navigateur ;
+  - adresse inconnue : même message, aucun courriel ;
+  - autre navigateur : message dédié, adresse nettoyée, aucune session ni requête de données ;
+  - lien déjà utilisé ou altéré : « invalide, expiré ou déjà utilisé » ;
+  - écran de réinitialisation sans aucune requête de données, conservé à l'actualisation ;
+  - refus `weak_password` affiché ;
+  - enregistrement : `PUT /user` puis `logout?scope=others`, données chargées ensuite ;
+  - autre appareil : écriture refusée sans aucun `apply_changeset`, cache supprimé ;
+  - ancien mot de passe refusé, nouveau accepté.
+- **C1–C6, section « Compte »** :
+  - mot de passe actuel erroné → refus, aucun changement envoyé ;
+  - confirmation différente → aucune requête ;
+  - succès : vérification jetable, puis `PUT /user`, puis `logout?scope=others` ;
+  - session courante conservée ;
+  - appareil inactif révoqué détecté en 45 s, sans `pull_changes` ni écriture, cache supprimé.
+- **H0–H2, hors ligne** : gestion désactivée avec explication, puis rétablie au retour du réseau.
+- **T1–T4, tous les appareils** :
+  - « Annuler » n'envoie rien ;
+  - `logout?scope=global` ;
+  - cet appareil et les autres : écriture refusée, cache supprimé.
+- **S** : aucune erreur JavaScript ; aucun secret dans les résultats (10 valeurs contrôlées).
+
+**Non-régression V4.4 sur le build V4.5** (bancs V4.4 copiés à l'identique dans
+`v4-5/non-regression-v44/`, empreintes des copies identiques aux originaux) :
+- `v44-demarrage-immediat` **13 / 0**, `v44-demarrage-froid` **10 / 0**,
+  `v44-qualification-finale` **50 / 0** : inchangés, sans adaptation.
+- `v44-navigateur-r5` tel quel : **16 PASS / 1 FAIL**. L'échec est un **artefact du banc**, sans
+  défaut de l'application.
+  - Le banc bloque **tout** `GET /auth/v1/user` *avant* de cliquer sur l'écriture, pour retenir la
+    reconnexion.
+  - Avec P56, l'écriture attend précisément cette vérification : aucun lot ne part, l'identifiant
+    du lot reste nul et la requête SQL du banc échoue.
+- **Copie adaptée** `adapte-p56/v44-navigateur-r5-p56.cjs` (l'original n'est pas modifié) :
+  - barrière posée **après** l'interception du lot (scénarios A et C) ;
+  - en D, la vérification qui précède le lot passe avant la panne simulée ;
+  - dans l'analyse des fenêtres, un `getUser` suivi d'un lot, ou d'un `pull` sans chargement
+    complet, est la vérification P56 et n'ouvre pas de fenêtre.
+
+  Aucune assertion V4.4 n'est retirée ni assouplie. Résultat : **64 / 0**.
+- Un premier essai de la copie (**60 / 4**, journal conservé) utilisait une règle de fenêtres
+  erronée : tout `getUser → pull` était classé comme vérification, alors qu'une reconnexion
+  commence par `getUser → pull` (borne), puis les lectures. Tous les contrôles de comportement
+  passaient déjà ; seuls les 4 contrôles d'ordre en dépendaient.
+- Total : **137 contrôles, 0 échec**, comme la qualification finale de V4.4. Séquences mesurées
+  (fenêtre qui résout le lot) :
+  - A : `verif → apply │ getUser → pull → lecture×36 → pull → resolve` ;
+  - B : `apply │ getUser → pull → lecture×36 → pull → resolve` ;
+  - D : `verif → apply │ getUser ×2 (échecs) │ getUser → pull → lecture×36 → pull → resolve` ;
+  - C : `verif → apply │ getUser` (refusé), puis écran de connexion, sans chargement, `pull` ni
+    `resolve`.
+- Constat P56 renouvelé (information) : PostgREST accepte encore le jeton révoqué (HTTP 200).
+
+### Rejeu de R9 (préparation, sans exécution sur DEV)
+
+Détail : `docs/R9_PROTOCOLE_DEV.md`, § 13. Outils et preuves dans
+`/workspaces/nexora-n2/v4-5/r9-rejeu/`. Ce sont des copies adaptées : `r9-dev/` n'est pas modifié.
+- **Garde-fou inchangé.** `GET /auth/v1/user` (vérification P56) y était déjà autorisé.
+- **Phase 0 DEV adaptée.** Le compte `R9DEV` de V4.4 (uid `a549ea6a…`), conservé, doit être le
+  seul compte de campagne. Son inventaire doit rester identique (nouveau contrôle du
+  comparateur).
+- **Jeton** : `AUTORISATION-R9-NEXORA-DEV-V45`. Le jeton V4.4 est refusé.
+- **Mesures locales sur le code V4.5** (build `CloudApp-Cr6Ji0cA.js`, avant la revue ; refus
+  rejoués sur le build final `CloudApp-BMBPBduG.js`) :
+  - refus **18 / 18** (sous blocage réseau ; clé DEV factice), sur les deux builds ;
+  - refus des lanceurs sans autorisation ;
+  - **répétition enchaînée 45 / 45** et comparaison SQL **11 / 11**, avec un vrai code PKCE local :
+    code retiré 3 ms avant le montage du routeur, routeur monté 4 ms après l'échange, aucune
+    requête `/health` ;
+  - garde-fous **11 / 11** ;
+  - autotest du comparateur et de la phase 0 sur les relevés DEV de V4.4 (fichiers seulement) ;
+  - `build-dev.sh` vérifié avec une clé factice (§ 13.3).
+- **Non exécuté** : build DEV avec la vraie clé, contrôle à blanc DEV, campagne DEV.
+  - Ces étapes attendent l'examen de V4.5 et une **nouvelle autorisation**.
+  - La clé publique DEV n'a pas été lue : le dossier `local/` n'a pas été touché.
+
+### Limites et réserves
+
+| # | Réserve | Justification | Impact | Phase | Autorisation |
+|---|---|---|---|---|---|
+| V45-1 | **Adresse de retour sur DEV et PROD** : `<origine>/?nexora_flow=recovery` doit être acceptée par la configuration Auth (même hôte que l'URL du site, ou motif de la liste des adresses autorisées) | Mesuré en local seulement (GoTrue accepte le même hôte, port ignoré). Sur DEV et PROD, la configuration distante n'a pas pu être lue | Déduction du code, non mesurée : si l'adresse est refusée, GoTrue renvoie vers l'URL du site **sans le marqueur** ; l'échange PKCE a lieu, mais l'écran « nouveau mot de passe » ne s'affiche pas et l'utilisateur est connecté sans avoir choisi de mot de passe (aucun accès indu : la session vient de son propre lien) | **Vérification préalable** : sur DEV avant la qualification distante (rejeu R9), puis sur PROD avant tout déploiement de V4.5 | Lecture de la configuration Auth DEV/PROD ; modification éventuelle de la liste des adresses autorisées |
+| V45-2 | Lien utilisable **dans le navigateur de la demande** seulement, et seul le dernier lien demandé est valable | Propriété du flux PKCE (vérificateur local) ; auth-js 2.119 sans `sb_flow_id` | Message dédié affiché ; l'utilisateur refait la demande | Limite acceptée ; modèle `token_hash` = changement du modèle de courriel (configuration distante), à décider | Décision de l'utilisateur ; configuration distante |
+| V45-3 | Expiration réelle d'un lien **non mesurée** (1 h en local) | Seuls un lien altéré et un lien déjà utilisé ont été mesurés ; ils empruntent le même chemin d'erreur (déduction) | Faible | V6.2 | — |
+| V45-4 | L'écran de réinitialisation est une **barrière d'ergonomie**, pas de sécurité : il ne vaut que pour l'onglet où le lien a été ouvert ; un autre onglet, ou une réouverture après fermeture, ouvre l'espace avec la même session | La session vient du lien reçu par l'utilisateur lui-même (preuve de possession de l'adresse) | Aucun accès indu ; l'utilisateur peut rester sans mot de passe connu | Limite acceptée | — |
+| V45-5 | **P56, fenêtre résiduelle côté application** : jusqu'à 5 s après une vérification réussie ; un appareil inactif détecte la révocation à la synchronisation suivante (≤ 60 s) | Compromis entre le coût (un `getUser` par cycle de synchronisation de 60 s, et avant une écriture si la dernière vérification date de plus de 5 s) et la latence de détection | Une requête directe à PostgREST avec un jeton révoqué reste acceptée jusqu'à l'expiration du jeton (1 h par défaut) : **seul un contrôle côté serveur peut l'empêcher** | **V6.2** (qualification de sécurité) | Modification serveur (RLS ou fonction de vérification de session) |
+| V45-6 | **Appareil révoqué hors ligne** : l'accès en consultation hors ligne de 7 jours (V4.4) reste ouvert tant que l'appareil ne revient pas en ligne | Pas de vérification possible sans réseau | Consultation locale du cache seulement ; aucune écriture ; révocation appliquée au retour du réseau | Limite acceptée (décision V4.4) ; à réexaminer en V6.2 | — |
+| V45-7 | Changement d'adresse e-mail et suppression du compte **non livrés** | Hors de la ligne V4.5 du plan directeur | — | V6 (RGPD) ou décision | — |
+| V45-8 | R9 à rejouer sur NEXORA-DEV avec le code V4.5 | Arbitrage A de V4.4 ; mission locale | Garanties V3.7 vérifiées seulement en local sur le code V4.5 | Après examen de V4.5 | **Nouvelle autorisation** `AUTORISATION-R9-NEXORA-DEV-V45` |
+| V45-9 | Vérification du **mot de passe actuel côté application seulement** ; le service ne l'exige pas (réauthentification désactivée en local ; réglage DEV/PROD non lu) | La vérification serveur dépend d'un réglage Auth distant (« changement de mot de passe sécurisé ») | Avec un jeton d'accès volé, un attaquant peut changer le mot de passe sans connaître l'actuel, par l'API | **V6.2** (qualification de sécurité), avec le **contrôle du réglage Auth** « changement de mot de passe sécurisé » (Supabase `secure_password_change`) sur DEV puis PROD | Lecture puis modification éventuelle de la configuration Auth distante |
+| V45-10 | La réponse neutre couvre aussi le **quota d'envoi** du projet (même code d'erreur) | Distinguer les deux cas révélerait l'existence du compte | Quota atteint : l'utilisateur ne reçoit pas de courriel et doit redemander plus tard | Limite acceptée ; quota à vérifier avec la configuration SMTP (V6) | — |
+
+Le point **P56** du registre est mis à jour : traitement applicatif fait en V4.5, contrôle côté
+serveur transféré en V6.2.
+
+### Revue technique indépendante (08/12/2026)
+
+Revue du diff réel de V4.5 (37 fichiers modifiés, 5 non suivis), sur demande de l'utilisateur,
+avant toute décision de versionnement. Mission locale : aucun accès à DEV, PROD ou Supabase
+distant, aucun commit.
+
+**Défaut détecté et corrigé (mesuré).** **Énumération des comptes par « Mot de passe oublié ».**
+- GoTrue répond `429 over_email_send_rate_limit` à un compte **existant** redemandé avant
+  l'intervalle minimal d'envoi. Pour une adresse inconnue, il répond toujours `200`.
+- L'application affichait « Trop de tentatives » dans le premier cas et le message neutre dans le
+  second : deux demandes rapprochées révélaient l'existence du compte.
+- Mesuré en navigateur réel sur le build qualifié `CloudApp-Cr6Ji0cA.js` (verdict « ÉNUMÉRATION
+  POSSIBLE »).
+- **Correction** (`requestPasswordReset`) : ce refus reçoit la réponse neutre. La limite par
+  adresse IP (`over_request_rate_limit`), indépendante du compte, reste affichée.
+- 3 tests ajoutés : unitaire, interface, et vrai SDK sur le simulateur, qui reproduit désormais
+  l'intervalle de GoTrue. Ces 3 tests échouent quand la correction est retirée.
+- Après correction, mesuré en navigateur réel (`CloudApp-BMBPBduG.js`) : 4 messages identiques,
+  alors que le service répond toujours 429 à la seconde demande du compte existant (« AUCUNE
+  ÉNUMÉRATION »).
+
+**Écarts de documentation corrigés** (dans cette section) :
+- « longueur minimale » était annoncée côté application : elle est décidée par le service ;
+- la barrière de réinitialisation ne vaut que pour l'onglet du lien (V45-4 précisée) ;
+- la vérification du mot de passe actuel est applicative seulement (nouvelle réserve V45-9) ;
+- le coût de P56 était mal formulé (V45-5) ;
+- commentaire périmé de `CloudAccountCard` (`Settings.tsx`) corrigé.
+
+**Points vérifiés sans défaut.**
+- **Ordre PKCE et routeur.** L'abonnement `PASSWORD_RECOVERY` n'est pris que pour un lien marqué ;
+  le code et le marqueur sont retirés avant `setBoot`, donc avant le montage du routeur. L'attente
+  d'une tâche (`nextTask`) n'existe que pour ce cas : les autres démarrages restent synchrones
+  après l'initialisation, comme en V3.7.
+- **Liens invalides, expirés, réutilisés ou ouverts ailleurs.** Aucune session sans échange PKCE
+  réussi dans ce navigateur. Un lien d'un tiers ne peut pas connecter la victime à un autre
+  compte, faute de vérificateur.
+- **Sessions après changement de mot de passe.** `updateUser`, puis `logout?scope=others` ; un
+  échec de ce second appel n'annule pas le changement, que le service fait déjà suivre de la
+  révocation des autres sessions (mesuré, C5).
+- **Déconnexion globale.** Révocation serveur avant l'effacement local ; sans réseau, erreur et
+  rien d'effacé.
+- **P56, couverture.** Toutes les méthodes d'écriture du dépôt passent par `requireSession`, y
+  compris les formulaires d'édition T5 (`WITH_BASE_VERSIONS`). La résolution R5 a lieu après
+  `check(true)`. Chaque `pull_changes` périodique passe par `guardSource`. Le chargement complet
+  (connexion, reconnexion) et le rechargement après conflit suivent immédiatement une vérification.
+  Aucun autre appel direct à Supabase dans l'application.
+- **P56, cache, hors ligne et délai.** Une session refusée entraîne la déconnexion locale
+  (`verifySessionUser`) puis la suppression du cache (D6), mesurée (R7, C5, T3). Hors ligne, la
+  garde de connectivité refuse avant tout envoi. La fenêtre de 5 s est comptée depuis l'envoi, et
+  elle est remise à zéro sur un échec (tests `sessionGuard.test.ts`).
+- **Protection applicative et protection serveur.** La protection est **applicative** :
+  l'application cesse d'utiliser un jeton révoqué. Le jeton reste accepté par PostgREST en
+  requête directe jusqu'à son expiration : c'est la protection **serveur**, affectée à V6.2
+  (réserve V45-5).
+- **Non-régression.** Changements limités à V3.7 (`CloudBoot`, abonnement conditionnel), V4.2
+  (source gardée), V4.4 (vérification forcée en reconnexion, passage hors ligne si la session est
+  invérifiable). V4.3 (conflits) n'est pas modifiée. Les 6 tests V4.4 adaptés ne changent que le
+  type d'erreur attendu (plus précis) et le journal : aucun décompte de lots envoyés ou appliqués
+  n'est modifié.
+
+**Correspondance des résultats avec le build final** (`CloudApp-BMBPBduG.js`, code
+`0c95f547…`, archive `28263444…`) :
+
+| Résultat | Build mesuré | Valeur pour le build final |
+|---|---|---|
+| Suite `npm run check` 2 141 / 2 141 | Code final | Mesuré |
+| Banc navigateur V4.5 63 / 0 | `Cr6Ji0cA`, puis `BMBPBduG` | **Mesuré sur le build final** |
+| Vérification de l'énumération (« AUCUNE ÉNUMÉRATION ») | `BMBPBduG` | Mesuré |
+| Refus du rejeu R9 18 / 18 | `Cr6Ji0cA`, puis `BMBPBduG` | **Mesuré sur le build final** |
+| Non-régression V4.4 (137 contrôles) | `Cr6Ji0cA` | Déduit : `CloudApp` et tous les fragments sauf `auth` identiques ; la fonction corrigée n'est pas appelée par ces bancs |
+| Répétition R9 locale 45 / 45, SQL 11 / 11, garde-fous 11 / 11 | `Cr6Ji0cA` | Déduit, même justification (`recover` bloqué par le garde-fou) |
+
+**Requalification proportionnée à la correction.**
+- `npm run check` : 78 fichiers, **2 141 / 2 141**, typage et build réussis.
+- Build local de revue comparé au build qualifié, noms de fichiers normalisés. Seul le fragment
+  `auth` (la fonction corrigée, avec le renommage du minificateur) et le tampon de `sw.js`
+  diffèrent ; `CloudApp` et tous les autres fragments ont un contenu identique.
+- Banc navigateur V4.5 rejoué tel quel sur le build final : **63 / 0**. Il couvre la fonction
+  modifiée et le fragment partagé.
+- Non rejoués, faute de changement qui le justifie : les 137 contrôles V4.4 et la répétition R9
+  locale (45/45, SQL 11/11). Ils n'utilisent pas la demande de réinitialisation, et leur code est
+  identique.
+- Archive des sources refaite (`v4-5/sources/`, `28263444…` ; l'ancienne est conservée dans
+  `sources/avant-revue/`). Le build construit depuis l'archive est identique octet pour octet au
+  build final.
+- Outils du rejeu R9 pointés sur le build final ; refus avant réseau **18 / 18**.
+- Empreinte du code hors `docs/` (fichiers suivis modifiés) : `0c95f547…` (avant la revue :
+  `272f3e60…`).
+
+**Fichiers du dépôt** (37 modifiés, 5 non suivis ; aucun script de qualification ni artefact
+temporaire dans le dépôt, ils sont tous sous `/workspaces/nexora-n2/v4-5/`) :
+
+| Catégorie | Fichiers |
+|---|---|
+| Code produit (11) | `AppContext.tsx`, `Toast.tsx`, `auth.ts`, `cloudWorkspace.ts`, `passwordCheck.ts` (nouveau), `AuthScreen.tsx`, `CloudApp.tsx`, `PasswordRecovery.tsx` (nouveau), `authCallback.ts`, `useCloudSession.ts`, `Settings.tsx` |
+| Tests et support de test (5) | `account.test.ts`, `sessionGuard.test.ts`, `AccountManagement.test.ts` (nouveaux), `cloudConnectivity.test.ts`, `postgrestSimulator.ts` |
+| Traductions (24) | `src/i18n/locales/*.ts` (31 clés) |
+| Documentation (2) | `SUIVI_TECHNIQUE.md`, `R9_PROTOCOLE_DEV.md` |
+
+Contrôles sur le dépôt :
+- **Aucun secret** dans le diff : seuls des mots de passe factices de tests.
+- `PLAN_DIRECTEUR_V1.md` non modifié.
+- Fichiers ignorés présents : antérieurs à V4.5, sauf `dist/` (build régénéré) et le cache de
+  version de la CLI.
+
+**Intégrité des preuves antérieures.**
+- 192 manifestes sont conformes depuis leur dossier.
+- 6 sont conformes depuis leur dossier de base : les listes de builds et de sources de `r9-dev/`,
+  et `v4-1`.
+- 1 liste de build V4.4 porte sur un build non enregistré (`avant-correctif`), ce qui est
+  documenté dans son README. La liste du build final V4.4 est conforme au build
+  `r9-dev/build/build-local`.
+- `v3-7/SHA256SUMS.txt` présente l'écart déjà expliqué à la clôture de V4.4.
+- `r9-dev/` est intact. Le compte `R9DEV` de DEV n'a pas été consulté.
+
+**Conclusion de la revue.** Après la correction, **V4.5 est techniquement prête pour la revue
+finale et le versionnement** : aucun défaut ouvert de l'application. Restent les réserves déjà
+connues, dont deux demandent une qualification sur DEV (R9, V45-1), une lecture de configuration
+distante (V45-9) et une affectation à V6.2 (V45-5, V45-9). Aucun commit ; HEAD `60bb7ff`.
+
+### Préparation de la clôture (08/12/2026)
+
+Vérifications finales demandées par l'utilisateur après la revue, en local seulement (aucun commit,
+push, déploiement ni accès à DEV, PROD ou Supabase distant).
+- **Documentation alignée** :
+  - description du simulateur (`recover` répond 429 comme GoTrue) ;
+  - build de chaque résultat précisé (tableau « Correspondance des résultats avec le build final ») ;
+  - V45-1 affirmée comme vérification **préalable** au rejeu R9 sur DEV et à tout déploiement
+    (aussi dans `R9_PROTOCOLE_DEV.md`, § 13.4) ;
+  - V45-9 affectée explicitement à V6.2 et au contrôle du réglage Auth
+    `secure_password_change` ;
+  - ordre du tableau des réserves rétabli.
+- **Code = build qualifié = archive (mesuré)** :
+  - empreinte du code hors `docs/` inchangée (`0c95f547…`) ;
+  - les 349 fichiers hors documentation de l'archive `28263444…` sont identiques à l'espace de
+    travail, et aucun fichier n'est en plus ou en moins ; seuls les deux documents modifiés
+    depuis diffèrent ;
+  - nouveau build de contrôle identique octet pour octet au build qualifié
+    (`CloudApp-BMBPBduG.js`, 85 fichiers).
+- **Dépôt** :
+  - 37 fichiers modifiés et 5 non suivis, tous de V4.5 ;
+  - traductions : 31 clés ajoutées par langue, aucune ligne retirée ;
+  - aucun secret (jetons, clés de la pile locale, adresses de projet) ;
+  - index vide ;
+  - commits V4.4 (`364309a`, `33800f8`, `60bb7ff`) ancêtres intacts de HEAD, `git fsck` sans
+    erreur ;
+  - `PLAN_DIRECTEUR_V1.md` non modifié.
+- **Commit V4.5 préparé, non créé** : il attend l'accord de l'utilisateur.
+
+### Verdict
+
+**Développement et qualification locale de V4.5 : terminés, sans défaut ouvert de l'application.**
+- Les deux éléments de la ligne V4.5 du plan directeur sont livrés et mesurés en navigateur réel
+  sur la pile locale :
+  - mot de passe oublié et réinitialisation ;
+  - section « Compte » (changement de mot de passe, déconnexion de tous les appareils).
+- P56 est traité côté application.
+- Garanties antérieures préservées, mesurées sur le code V4.5 :
+  - V3.7 (`CloudBoot.test.ts` inchangé ; vrai PKCE local en R9 : code retiré avant le routeur) ;
+  - V4.2, V4.3, V4.4 (suite complète ; 137 contrôles navigateur V4.4 sans échec, mesurés sur le
+    build avant la revue, dont le module `CloudApp` est identique au build final).
+
+**V4.5 n'est PAS déclarée clôturée.** Deux critères restent ouverts. Ils ne relèvent pas d'un
+défaut corrigible en local : ils exigent un accès distant que la mission exclut.
+1. **R9** : le parcours V3.7 sur NEXORA-DEV doit être rejoué sur le code V4.5 (risque R9 du
+   cadrage V4.0, arbitrage A). Le rejeu est prêt et répété en local. Son exécution exige la
+   nouvelle autorisation `AUTORISATION-R9-NEXORA-DEV-V45`.
+2. **V45-1** : l'Auth de DEV, puis celle de PROD, doit accepter l'adresse de retour de la
+   réinitialisation. Cela demande une lecture de configuration distante, autorisée.
+
+Les autres réserves (V45-2 à V45-7, V45-9, V45-10) sont des limites acceptées ou des transferts de phase, sans
+effet sur la clôture. Aucune migration, aucune dépendance modifiée, aucun commit ; HEAD `60bb7ff`.
+Preuves : `/workspaces/nexora-n2/v4-5/` (manifeste `SHA256SUMS`). En attente de l'examen de
+l'utilisateur.

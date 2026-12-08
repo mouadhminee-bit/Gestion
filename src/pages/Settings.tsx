@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Cloud, Database, Download, FileUp, FlaskConical, Lock, LogOut, Pencil, Plus, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Cloud, Database, Download, FileUp, FlaskConical, KeyRound, Lock, LogOut, Pencil, Plus, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { useApp, type CloudAccount } from '@/app/AppContext';
 import { Card, PageHeader } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -22,7 +22,8 @@ import type { Category, CategoryKind, ExpenseNature, UserSettings } from '@/doma
 import { gregorian, type DateFormat } from '@/domain/dates';
 import { COLOR_SWATCHES, ICON_NAMES } from '@/lib/icons';
 import { cn } from '@/lib/cn';
-import { t, td } from '@/i18n/core';
+import { t, td, type MessageKey } from '@/i18n/core';
+import { checkNewPassword } from '@/data/cloud/auth';
 import { languageInfo } from '@/i18n/languages';
 import { currencyName } from '@/i18n/labels';
 import { LanguageSelect } from '@/components/ui/LanguageSelect';
@@ -37,28 +38,95 @@ function weekday(day: 0 | 1, locale: string): string {
 const SECTIONS = ['profile', 'regional', 'display', 'notifications', 'categories', 'rates', 'data', 'privacy'] as const;
 
 /**
- * Compte Cloud (V3.5, section minimale) : adresse de la session et déconnexion. La section
- * complète (mot de passe…) relève de V4.5.
+ * Compte Cloud : adresse de la session et déconnexion (V3.5) ; V4.5 : changement de mot de passe
+ * (mot de passe actuel vérifié), déconnexion de tous les appareils (après confirmation), gestion
+ * désactivée hors ligne.
  */
-function CloudAccountCard({ account }: { account: CloudAccount }) {
+export function CloudAccountCard({ account }: { account: CloudAccount }) {
   const toast = useToast();
-  const [busy, setBusy] = useState(false);
+  const confirm = useConfirm();
+  const [busy, setBusy] = useState<'signOut' | 'everywhere' | 'password' | null>(null);
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [again, setAgain] = useState('');
+  const [error, setError] = useState<MessageKey | null>(null);
+  const offline = account.offline === true;
   async function signOut() {
     if (busy) return;
-    setBusy(true);
+    setBusy('signOut');
     const err = await account.signOut();
     // En cas de succès, l'écran de connexion remplace l'application.
     if (err) {
       toast.error(t(err));
-      setBusy(false);
+      setBusy(null);
     }
+  }
+  // V4.5 : toutes les sessions du compte (celle-ci comprise), après confirmation.
+  async function signOutEverywhere() {
+    if (busy || offline || !account.signOutEverywhere) return;
+    const ok = await confirm({ title: t('cloud.account.signOutAll'), message: t('cloud.account.signOutAllConfirm'), confirmLabel: t('cloud.account.signOutAllAction') });
+    if (!ok) return;
+    setBusy('everywhere');
+    const err = await account.signOutEverywhere();
+    if (err) {
+      toast.error(t(err));
+      setBusy(null);
+    }
+  }
+  // V4.5 : mot de passe actuel vérifié, nouveau saisi deux fois ; les autres sessions sont fermées.
+  async function changePassword(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy || offline || !account.changePassword) return;
+    const invalid = !current ? 'auth.err.passwordRequired' : checkNewPassword(next, again) ?? (next === current ? 'auth.err.samePassword' : null);
+    setError(invalid);
+    if (invalid) return;
+    setBusy('password');
+    const err = await account.changePassword(current, next);
+    setBusy(null);
+    if (err) {
+      setError(err);
+      return;
+    }
+    setCurrent('');
+    setNext('');
+    setAgain('');
+    toast.success(t('cloud.account.passwordChanged'));
   }
   return (
     <Card id="account" className="mb-5" title={<span className="flex items-center gap-1.5"><Cloud className="h-4 w-4" /> {t('cloud.title')}</span>}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm">{t('cloud.signedInAs', { email: account.email })}</p>
-        <Button variant="outline" loading={busy} icon={<LogOut className="h-4 w-4" />} onClick={signOut}>{t('auth.logout')}</Button>
+        <Button variant="outline" loading={busy === 'signOut'} disabled={busy !== null && busy !== 'signOut'} icon={<LogOut className="h-4 w-4" />} onClick={signOut}>{t('auth.logout')}</Button>
       </div>
+      {offline && <p role="note" className="mt-3 text-xs text-muted" data-account-offline>{t('cloud.account.offline')}</p>}
+      {account.changePassword && (
+        <form className="mt-4 border-t border-line/10 pt-4" onSubmit={changePassword} noValidate aria-label={t('cloud.account.password')}>
+          <h3 className="mb-2 flex items-center gap-1.5 text-sm font-semibold"><KeyRound className="h-4 w-4" aria-hidden /> {t('cloud.account.password')}</h3>
+          {/* Champ identifiant masqué : associe le mot de passe au compte pour les gestionnaires de mots de passe. */}
+          <input type="email" autoComplete="username" value={account.email} readOnly hidden />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <Field label={t('auth.password.current')} htmlFor="account-current">
+              <Input id="account-current" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} disabled={busy !== null || offline} invalid={error === 'auth.err.currentPassword'} />
+            </Field>
+            <Field label={t('auth.password.new')} htmlFor="account-new">
+              <Input id="account-new" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} disabled={busy !== null || offline} />
+            </Field>
+            <Field label={t('auth.password.confirm')} htmlFor="account-confirm">
+              <Input id="account-confirm" type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} disabled={busy !== null || offline} invalid={error === 'auth.err.passwordMismatch'} />
+            </Field>
+          </div>
+          {error && <p role="alert" className="mt-2 text-sm text-negative">{t(error)}</p>}
+          <div className="mt-3 flex justify-end">
+            <Button type="submit" variant="outline" loading={busy === 'password'} disabled={(busy !== null && busy !== 'password') || offline}>{t('cloud.account.passwordSubmit')}</Button>
+          </div>
+        </form>
+      )}
+      {account.signOutEverywhere && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line/10 pt-4">
+          <p className="text-xs text-muted">{t('cloud.account.signOutAllHint')}</p>
+          <Button variant="danger" loading={busy === 'everywhere'} disabled={(busy !== null && busy !== 'everywhere') || offline} icon={<LogOut className="h-4 w-4" />} onClick={signOutEverywhere}>{t('cloud.account.signOutAll')}</Button>
+        </div>
+      )}
     </Card>
   );
 }

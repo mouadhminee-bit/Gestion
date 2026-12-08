@@ -37,15 +37,17 @@
  * sans attendre l'initialisation, pour la seule décision d'accès hors ligne (consultation seule).
  * Le routeur ne voit donc jamais une adresse que V3.7 aurait modifiée.
  */
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { HashRouter } from 'react-router-dom';
 import { AlertTriangle, LogOut, RefreshCw } from 'lucide-react';
 import { Logo } from '@/components/layout/AppShell';
 import { Button } from '@/components/ui/Button';
+import { useToast } from '@/components/ui/Toast';
 import { getBackendSelection, type BackendSelection } from '@/data/backend';
-import { OFFLINE_BOOT_TIMEOUT_MS, verifySessionUser, withTimeout, type AuthMessageKey, type AuthPort } from '@/data/cloud/auth';
+import { OFFLINE_BOOT_TIMEOUT_MS, changePassword, verifySessionUser, withTimeout, type AuthMessageKey, type AuthPort, type PasswordVerifier } from '@/data/cloud/auth';
+import { passwordVerifierFor } from '@/data/cloud/passwordCheck';
 import { createCloudDataPort, type CloudDataPort } from '@/data/cloud/cloudLoadCycle';
-import { createCloudWorkspacePort, type CloudWorkspace, type CloudWorkspacePort } from '@/data/cloud/cloudWorkspace';
+import { createCloudWorkspacePort, type CloudConnectivity, type CloudWorkspace, type CloudWorkspacePort } from '@/data/cloud/cloudWorkspace';
 import { HttpReadSource } from '@/data/cloud/HttpReadSource';
 import { HttpTransport } from '@/data/cloud/HttpTransport';
 import { createOfflineAccessPort, sdkStorageKey, type OfflineAccessPort } from '@/data/cloud/offlineAccess';
@@ -58,6 +60,7 @@ import { clearUiStateOnSessionEnd } from '@/app/uiState';
 import { getSupabaseClient } from '@/data/cloud/supabaseClient';
 import { t } from '@/i18n/core';
 import { AuthScreen } from './AuthScreen';
+import { PasswordRecoveryScreen, clearRecoveryPending, markRecoveryPending, readRecoveryPending } from './PasswordRecovery';
 import { authCallbackNotice, cleanAuthCallbackHref, readAuthCallback } from './authCallback';
 import { useCloudData, type CloudLoadMessageKey } from './useCloudData';
 import { useCloudSession, type CloudUser } from './useCloudSession';
@@ -160,6 +163,10 @@ function LoadError({ message, onRetry, onSignOut }: { message: CloudLoadMessageK
 export interface CloudSessionView {
   readonly user: CloudUser;
   readonly signOut: () => Promise<AuthMessageKey | null>;
+  /** V4.5 : déconnexion de toutes les sessions de l'utilisateur (cet appareil compris). */
+  readonly signOutEverywhere?: () => Promise<AuthMessageKey | null>;
+  /** V4.5 : changement de mot de passe (mot de passe actuel vérifié) ; absent sans vérificateur. */
+  readonly changePassword?: (current: string, next: string) => Promise<AuthMessageKey | null>;
   /** V4.4 : espace ouvert au retour du réseau après un démarrage hors ligne (récupération immédiate). */
   readonly afterOffline?: boolean;
 }
@@ -177,7 +184,13 @@ export interface CloudOfflineSessionView {
  * d'écriture + lecteur d'affichage), fermé au démontage (fin de session, changement de compte).
  * Créé dans un effet : en mode strict, chaque montage reçoit son propre espace.
  */
-export function CloudWorkspaceView({ port, user, signOut, afterOffline }: CloudSessionView & { port: CloudWorkspacePort }) {
+/** V4.5 : espace hors de la phase `online` (V4.4) → gestion du compte indisponible. */
+function useWorkspaceOffline(connectivity: CloudConnectivity | null | undefined): boolean {
+  const subscribe = useCallback((cb: () => void) => (connectivity ? connectivity.subscribe(cb) : () => undefined), [connectivity]);
+  return useSyncExternalStore(subscribe, () => (connectivity ? connectivity.phase !== 'online' : false));
+}
+
+export function CloudWorkspaceView({ port, user, signOut, signOutEverywhere, changePassword: change, afterOffline }: CloudSessionView & { port: CloudWorkspacePort }) {
   const [space, setSpace] = useState<CloudWorkspace | null>(null);
   const pullNow = useRef(afterOffline === true);
   useEffect(() => {
@@ -189,7 +202,8 @@ export function CloudWorkspaceView({ port, user, signOut, afterOffline }: CloudS
       opened.close();
     };
   }, [port, user.id]);
-  const account = useMemo<CloudAccount>(() => ({ email: user.email, signOut }), [user.email, signOut]);
+  const offline = useWorkspaceOffline(space?.connectivity);
+  const account = useMemo<CloudAccount>(() => ({ email: user.email, signOut, signOutEverywhere, changePassword: change, offline }), [user.email, signOut, signOutEverywhere, change, offline]);
   if (!space || space.userId !== user.id) return <Splash label={t('cloud.loading')} />;
   return (
     // Erreur dans l'espace : écran d'erreur propre à cette session (réinitialisé à sa fin).
@@ -217,7 +231,8 @@ export function OfflineWorkspaceView({ user, verifiedAt, signOut, retry, open = 
       opened.close();
     };
   }, [open, user.id]);
-  const account = useMemo<CloudAccount>(() => ({ email: user.email, signOut }), [user.email, signOut]);
+  // V4.5 : hors ligne, la gestion du compte (mot de passe, autres appareils) est indisponible.
+  const account = useMemo<CloudAccount>(() => ({ email: user.email, signOut, offline: true }), [user.email, signOut]);
   if (!space || space.userId !== user.id) return <Splash label={t('cloud.loading')} />;
   return (
     <ErrorBoundary>
@@ -227,6 +242,20 @@ export function OfflineWorkspaceView({ user, verifiedAt, signOut, retry, open = 
       <Workspace repo={space.repo} reader={space.reader} cloud={account} />
     </ErrorBoundary>
   );
+}
+
+const CHECKING = { status: 'checking' } as const;
+
+/** V4.5 : confirmation affichée une fois, à l'ouverture de l'espace après une réinitialisation. */
+function RecoveryDoneNotice({ onShown }: { onShown: () => void }) {
+  const toast = useToast();
+  useEffect(() => {
+    toast.success(t('auth.recovery.done'));
+    onShown();
+    // Une seule fois par réinitialisation.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return null;
 }
 
 /**
@@ -242,6 +271,8 @@ export function CloudGate({
   offline,
   offlineWorkspace,
   network,
+  recoveryUserId,
+  verifyPassword,
 }: {
   auth: AuthPort;
   cloud: CloudDataPort;
@@ -254,8 +285,37 @@ export function CloudGate({
   offlineWorkspace?: (session: CloudOfflineSessionView) => ReactNode;
   /** V4.4 : constat de l'absence de réseau (démarrage hors ligne immédiat). */
   network?: NetworkCheck;
+  /** V4.5 : lien de réinitialisation échangé dans ce navigateur pour cet utilisateur (`CloudBoot`). */
+  recoveryUserId?: string;
+  /** V4.5 : vérification du mot de passe actuel (section « Compte ») ; absente → pas de changement. */
+  verifyPassword?: PasswordVerifier;
 }) {
-  const { state, retry, signOut } = useCloudSession(auth, timeoutMs, offline, network);
+  const { state, retry, signOut, signOutEverywhere } = useCloudSession(auth, timeoutMs, offline, network);
+  // V4.5 : réinitialisation en attente (cet onglet) — aucun chargement de données avant le nouveau
+  // mot de passe. Mémorisée pour résister à une actualisation ; oubliée à la fin de la session.
+  const [recoveryFor, setRecoveryFor] = useState<string | null>(() => {
+    if (recoveryUserId) markRecoveryPending(recoveryUserId);
+    return recoveryUserId ?? readRecoveryPending();
+  });
+  const [recoveryDone, setRecoveryDone] = useState(false);
+  // Utilisateur de la session (vérifiée, ou hors ligne après une actualisation sans réseau).
+  const sessionUid = state.status === 'signedIn' || state.status === 'offline' ? state.user.id : null;
+  useEffect(() => {
+    if (state.status === 'signedOut' || (sessionUid && recoveryFor && recoveryFor !== sessionUid)) {
+      clearRecoveryPending();
+      setRecoveryFor(null);
+    }
+  }, [state.status, sessionUid, recoveryFor]);
+  const recoveryPending = sessionUid !== null && recoveryFor === sessionUid;
+  const finishRecovery = useCallback(() => {
+    clearRecoveryPending();
+    setRecoveryFor(null);
+    setRecoveryDone(true);
+  }, []);
+  const changeMyPassword = useMemo(
+    () => (verifyPassword && state.status === 'signedIn' ? ((email: string) => (current: string, next: string) => changePassword({ auth, verifyPassword, timeoutMs }, email, current, next))(state.user.email) : undefined),
+    [verifyPassword, auth, timeoutMs, state],
+  );
   // V4.4 : fin de session → enregistrement d'accès hors ligne supprimé (aucun accès hors ligne sans nouvelle vérification).
   useEffect(() => {
     if (state.status === 'signedOut') offline?.clear();
@@ -272,7 +332,7 @@ export function CloudGate({
     if (state.status === 'signedIn') setLinkNotice(undefined);
   }, [state.status]);
   const onLoaded = useCallback((uid: string) => offline?.recordVerification(uid), [offline]);
-  const data = useCloudData(state, cloud, auth, timeoutMs, onLoaded);
+  const data = useCloudData(recoveryPending ? CHECKING : state, cloud, auth, timeoutMs, onLoaded);
   // Fin de session ou changement de compte : états d'interface mémorisés effacés (identifiants,
   // filtres, mois), pour qu'aucun ne passe d'un utilisateur à l'autre.
   const uid = state.status === 'signedIn' ? state.user.id : null;
@@ -290,13 +350,22 @@ export function CloudGate({
     case 'signedOut':
       return <AuthScreen auth={auth} notice={state.notice ?? linkNotice} timeoutMs={timeoutMs} />;
     case 'offline': {
+      // V4.5 : réinitialisation en attente → aucun espace (même hors ligne) avant le nouveau mot de passe.
+      if (recoveryPending) return <PasswordRecoveryScreen auth={auth} email={state.user.email} timeoutMs={timeoutMs} onDone={finishRecovery} onCancel={signOut} />;
       const session: CloudOfflineSessionView = { user: state.user, verifiedAt: state.verifiedAt, signOut, retry };
       return <Fragment key={`offline-${state.user.id}`}>{offlineWorkspace ? offlineWorkspace(session) : <OfflineWorkspaceView {...session} />}</Fragment>;
     }
     case 'signedIn': {
+      if (recoveryPending) return <PasswordRecoveryScreen auth={auth} email={state.user.email} timeoutMs={timeoutMs} onDone={finishRecovery} onCancel={signOut} />;
       const d = data.state;
       // Clé = utilisateur : un changement de compte démonte entièrement l'espace précédent.
-      if (d.status === 'ready' && d.userId === state.user.id) return <Fragment key={state.user.id}>{workspace({ user: state.user, signOut, afterOffline: wasOffline.current })}</Fragment>;
+      if (d.status === 'ready' && d.userId === state.user.id)
+        return (
+          <Fragment key={state.user.id}>
+            {recoveryDone && <RecoveryDoneNotice onShown={() => setRecoveryDone(false)} />}
+            {workspace({ user: state.user, signOut, signOutEverywhere, changePassword: changeMyPassword, afterOffline: wasOffline.current })}
+          </Fragment>
+        );
       if (d.status === 'error' && d.userId === state.user.id) return <LoadError message={d.message} onRetry={data.retry} onSignOut={signOut} />;
       return <Splash label={t('cloud.loading')} />;
     }
@@ -316,7 +385,10 @@ export function isPristineHref(href: string): boolean {
   return readAuthCallback(href).kind === 'none' && cleanAuthCallbackHref(href) === href;
 }
 
-type BootState = { readonly status: 'pending' } | { readonly status: 'ready'; readonly notice?: AuthMessageKey } | { readonly status: 'error' };
+type BootState = { readonly status: 'pending' } | { readonly status: 'ready'; readonly notice?: AuthMessageKey; readonly recoveryUserId?: string } | { readonly status: 'error' };
+
+/** Attente d'une tâche : laisse passer la notification différée du SDK (`setTimeout(0)` en fin d'initialisation). */
+const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 /**
  * Démarrage hors ligne immédiat (V4.4) : `true` si la barrière peut être montée AVANT la fin de
@@ -352,7 +424,8 @@ export function CloudBoot({
   offlineTimeoutMs?: number;
   isOffline?: () => boolean;
   offlineStart?: OfflineStart;
-  children: (notice?: AuthMessageKey) => ReactNode;
+  /** `recoveryUserId` (V4.5) : lien de réinitialisation échangé dans ce navigateur pour cet utilisateur. */
+  children: (notice?: AuthMessageKey, recoveryUserId?: string) => ReactNode;
 }) {
   const [boot, setBoot] = useState<BootState>({ status: 'pending' });
   const [attempt, setAttempt] = useState(0);
@@ -362,15 +435,34 @@ export function CloudBoot({
     let settled = false;
     let early = false;
     setBoot({ status: 'pending' });
+    // V4.5 : retour d'un lien de RÉINITIALISATION (code + marqueur `nexora_flow=recovery` de
+    // l'adresse de retour demandée). Le SDK confirme par `PASSWORD_RECOVERY` (vérificateur PKCE
+    // marqué « recovery » à la demande, dans CE navigateur), pendant l'échange puis de nouveau juste
+    // après l'initialisation. Les DEUX sont exigés : le marqueur seul n'ouvre rien, et sans marqueur
+    // aucun abonnement n'est pris pendant l'initialisation (ordre V3.7 inchangé pour les autres liens).
+    let recoveryUserId: string | undefined;
+    const watch =
+      callback.current?.kind === 'code' && callback.current.recovery === true && typeof auth.onAuthStateChange === 'function'
+        ? auth.onAuthStateChange((event, session) => {
+            if (event === 'PASSWORD_RECOVERY' && session?.user?.id) recoveryUserId = session.user.id;
+          })
+        : null;
+    const unwatch = () => watch?.data.subscription.unsubscribe();
     const init = auth.initialize();
-    const ready = ({ error }: { error: unknown }) => {
+    const ready = async ({ error }: { error: unknown }) => {
       if (!active) return;
       settled = true;
+      if (watch) {
+        await nextTask();
+        unwatch();
+        if (!active) return;
+      }
       const href = window.location.href;
       const codeStillInUrl = new URL(href).searchParams.has('code');
       const clean = cleanAuthCallbackHref(href);
       if (clean !== href) window.history.replaceState(window.history.state, '', clean);
-      setBoot({ status: 'ready', notice: callback.current ? authCallbackNotice(callback.current, error, codeStillInUrl) : undefined });
+      const recovered = !error && !codeStillInUrl ? recoveryUserId : undefined;
+      setBoot({ status: 'ready', notice: callback.current ? authCallbackNotice(callback.current, error, codeStillInUrl) : undefined, ...(recovered ? { recoveryUserId: recovered } : {}) });
     };
     withTimeout(init, isOffline() ? offlineTimeoutMs : timeoutMs)
       .then(ready)
@@ -395,11 +487,12 @@ export function CloudBoot({
     }
     return () => {
       active = false;
+      unwatch();
     };
   }, [auth, timeoutMs, offlineTimeoutMs, isOffline, offlineStart, attempt]);
   if (boot.status === 'pending') return <Splash label={t('auth.checking')} />;
   if (boot.status === 'error') return <VerifyError message="auth.err.timeout" onRetry={() => setAttempt((n) => n + 1)} />;
-  return <>{children(boot.notice)}</>;
+  return <>{children(boot.notice, boot.recoveryUserId)}</>;
 }
 
 let reported = false;
@@ -432,6 +525,7 @@ export default function CloudApp({
   offline: offlinePort,
   offlineWorkspace,
   network: networkPort,
+  verifyPassword: verifyPasswordPort,
 }: {
   selection?: BackendSelection;
   auth?: AuthPort;
@@ -443,6 +537,8 @@ export default function CloudApp({
   offlineWorkspace?: (userId: string) => OfflineWorkspace;
   /** V4.4 (tests) : constat de l'absence de réseau injecté. */
   network?: NetworkCheck;
+  /** V4.5 (tests) : vérification du mot de passe actuel injectée. */
+  verifyPassword?: PasswordVerifier;
 }) {
   useEffect(() => {
     // V4.4 (décision A) : coquille hors ligne, build de production Cloud uniquement.
@@ -453,7 +549,7 @@ export default function CloudApp({
     reported = true;
     for (const n of selection.notices) console.warn(`[NEXORA] ${n}`);
   }, [selection]);
-  const ports = useMemo<{ auth: AuthPort; cloud: CloudDataPort; workspace: CloudWorkspacePort; offline?: OfflineAccessPort; network?: NetworkCheck } | null>(() => {
+  const ports = useMemo<{ auth: AuthPort; cloud: CloudDataPort; workspace: CloudWorkspacePort; offline?: OfflineAccessPort; network?: NetworkCheck; verifyPassword?: PasswordVerifier } | null>(() => {
     let client: ReturnType<typeof getSupabaseClient> | null = null;
     if (selection.requested === 'supabase' && selection.supabase.status === 'ok') {
       try {
@@ -492,8 +588,11 @@ export default function CloudApp({
       (offline && selection.supabase.status === 'ok'
         ? createNetworkCheck({ isOffline: browserOffline, probe: ((url) => () => probeReachability(url))(selection.supabase.config.url) })
         : undefined);
-    return authPort && cloudPort && workspacePort ? { auth: authPort, cloud: cloudPort, workspace: workspacePort, offline, network } : null;
-  }, [auth, cloud, workspace, selection, offlinePort, networkPort]);
+    // V4.5 : mot de passe actuel vérifié sur un client JETABLE (même projet, clé publique), jamais
+    // sur la session de l'application.
+    const verifyPassword = verifyPasswordPort ?? (client && selection.supabase.status === 'ok' ? passwordVerifierFor(selection.supabase.config.url, selection.supabase.config.anonKey) : undefined);
+    return authPort && cloudPort && workspacePort ? { auth: authPort, cloud: cloudPort, workspace: workspacePort, offline, network, verifyPassword } : null;
+  }, [auth, cloud, workspace, selection, offlinePort, networkPort, verifyPasswordPort]);
   // Démarrage hors ligne immédiat (V4.4) : session du SDK stockée ET absence de réseau constatée.
   const offlineStart = useMemo<OfflineStart | undefined>(() => {
     const o = ports?.offline;
@@ -504,12 +603,14 @@ export default function CloudApp({
   const port = ports.workspace;
   return (
     <CloudBoot auth={ports.auth} offlineStart={offlineStart}>
-      {(notice) => (
+      {(notice, recoveryUserId) => (
         <HashRouter>
           <CloudGate
             auth={ports.auth}
             cloud={ports.cloud}
             notice={notice}
+            recoveryUserId={recoveryUserId}
+            verifyPassword={ports.verifyPassword}
             offline={ports.offline}
             network={ports.network}
             workspace={(session) => <CloudWorkspaceView port={port} {...session} />}

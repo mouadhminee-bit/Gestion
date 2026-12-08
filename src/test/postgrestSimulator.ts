@@ -23,7 +23,10 @@
  * s'exécute avant chaque requête (modifications concurrentes simulées).
  * Apport V3.4-c (tests multi-onglets avec le vrai SDK, écart accepté le 19/11/2026) :
  * `GET /auth/v1/user`, `POST /auth/v1/logout` et sessions révocables (`revokedSessions`) —
- * voir `handleAuth`. Réservé aux tests, comme le reste de ce fichier.
+ * voir `handleAuth`. Apport V4.5 (gestion du compte) : `POST /auth/v1/recover`, connexion par mot
+ * de passe (`passwords`), `PUT /auth/v1/user` (mot de passe) et `logout?scope=global` (révocation
+ * de toutes les sessions de l'utilisateur, modèle par utilisateur). Réservé aux tests, comme le
+ * reste de ce fichier.
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { MemoryTransport, PullRequestError, REGISTERED_AT, REGISTERED_AT_SQL, orderSqlRows } from '@/data/cloud/MemoryTransport';
@@ -230,7 +233,71 @@ export function postgrestSimulator(server: MemoryTransport = new MemoryTransport
    */
   function handleAuth(method: string, url: URL, headers: Headers, rawBody: string | null): Response | null {
     const gotrue = (status: number, errorCode: string, msg: string) => json(status, { code: status, error_code: errorCode, msg });
-    if (url.pathname === '/auth/v1/logout' && method === 'POST') return new Response(null, { status: 204 });
+    // V4.5 : `scope=global` révoque toutes les sessions de l'utilisateur (GoTrue) ; `local`/`others` : 204 seul.
+    if (url.pathname === '/auth/v1/logout' && method === 'POST') {
+      if (url.searchParams.get('scope') === 'global') {
+        const uid = bearerUser(headers);
+        if (uid) sim.revokedSessions.add(uid);
+      }
+      return new Response(null, { status: 204 });
+    }
+    // V4.5 : demande de réinitialisation — toujours 200, compte connu ou non (pas d'énumération).
+    if (url.pathname === '/auth/v1/recover' && method === 'POST') {
+      let email: unknown = null;
+      try {
+        email = JSON.parse(rawBody ?? '').email;
+      } catch {
+        /* corps illisible */
+      }
+      if (typeof email === 'string') sim.recoveries.push({ email, redirectTo: url.searchParams.get('redirect_to') });
+      // Revue V4.5 : comme GoTrue (mesuré, v2.197.0), un compte EXISTANT redemandé avant l'intervalle
+      // minimal d'envoi reçoit 429 `over_email_send_rate_limit` ; une adresse inconnue, toujours 200.
+      if (typeof email === 'string' && sim.recoverMinIntervalMs > 0 && sim.passwords.has(email.toLowerCase())) {
+        const now = Date.now();
+        const last = sim.lastRecoverySent.get(email.toLowerCase());
+        if (last !== undefined && now - last < sim.recoverMinIntervalMs) return gotrue(429, 'over_email_send_rate_limit', 'For security purposes, you can only request this after a few seconds.');
+        sim.lastRecoverySent.set(email.toLowerCase(), now);
+      }
+      return json(200, {});
+    }
+    // V4.5 : connexion par mot de passe (comptes de `sim.passwords`), réponse d'erreur de GoTrue.
+    if (url.pathname === '/auth/v1/token' && method === 'POST' && url.searchParams.get('grant_type') === 'password') {
+      let body: { email?: unknown; password?: unknown } = {};
+      try {
+        body = JSON.parse(rawBody ?? '');
+      } catch {
+        /* corps illisible */
+      }
+      const account = typeof body.email === 'string' ? sim.passwords.get(body.email) : undefined;
+      if (!account || account.password !== body.password) return gotrue(400, 'invalid_credentials', 'Invalid login credentials');
+      const now = Math.floor(Date.now() / 1000);
+      return json(200, {
+        access_token: userToken(account.uid),
+        refresh_token: `rafraichissement-${Math.random().toString(36).slice(2)}`,
+        token_type: 'bearer',
+        expires_in: 3600,
+        expires_at: now + 3600,
+        user: { id: account.uid, aud: 'authenticated', role: 'authenticated', email: body.email, app_metadata: {}, user_metadata: {}, created_at: REGISTERED_AT },
+      });
+    }
+    // V4.5 : changement de mot de passe (`PUT /auth/v1/user`), contrôles de GoTrue reproduits.
+    if (url.pathname === '/auth/v1/user' && method === 'PUT') {
+      const uid = bearerUser(headers);
+      if (!uid) return gotrue(403, 'bad_jwt', 'invalid JWT');
+      if (sim.revokedSessions.has(uid)) return gotrue(403, 'session_not_found', 'Session from session_id claim in JWT does not exist');
+      let password: unknown = null;
+      try {
+        password = JSON.parse(rawBody ?? '').password;
+      } catch {
+        /* corps illisible */
+      }
+      const entry = [...sim.passwords.entries()].find(([, a]) => a.uid === uid);
+      if (typeof password !== 'string' || password.length < 6) return gotrue(422, 'weak_password', 'Password should be at least 6 characters.');
+      if (entry && entry[1].password === password) return gotrue(422, 'same_password', 'New password should be different from the old password.');
+      if (entry) sim.passwords.set(entry[0], { uid, password });
+      sim.passwordUpdates.push(uid);
+      return json(200, { id: uid, aud: 'authenticated', role: 'authenticated', email: entry?.[0] ?? `${uid.slice(0, 8)}@exemple.invalid`, app_metadata: {}, user_metadata: {}, created_at: REGISTERED_AT });
+    }
     // V4.4 : renouvellement d'un jeton d'accès (jetons de rafraîchissement enregistrés par le test).
     if (url.pathname === '/auth/v1/token' && method === 'POST' && url.searchParams.get('grant_type') === 'refresh_token') {
       let refreshToken: unknown;
@@ -268,6 +335,18 @@ export function postgrestSimulator(server: MemoryTransport = new MemoryTransport
     }
     if (sim.revokedSessions.has(claims.sub)) return gotrue(403, 'session_not_found', 'Session from session_id claim in JWT does not exist');
     return json(200, { id: claims.sub, aud: 'authenticated', role: 'authenticated', email: `${claims.sub.slice(0, 8)}@exemple.invalid`, app_metadata: {}, user_metadata: {}, created_at: REGISTERED_AT });
+  }
+
+  /** Utilisateur du jeton porteur (signature et expiration simulées), ou `null`. */
+  function bearerUser(headers: Headers): string | null {
+    const token = (headers.get('authorization') ?? '').replace(/^Bearer /, '');
+    try {
+      const claims = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) as { sub?: unknown; exp?: unknown };
+      if (token.endsWith('.invalide') || (typeof claims.exp === 'number' && claims.exp * 1000 < Date.now())) return null;
+      return typeof claims.sub === 'string' ? claims.sub : null;
+    } catch {
+      return null;
+    }
   }
 
   async function handle(method: string, url: URL, headers: Headers, rawBody: string | null): Promise<Response> {
@@ -347,6 +426,15 @@ export function postgrestSimulator(server: MemoryTransport = new MemoryTransport
     down: false,
     /** V4.4 — jetons de rafraîchissement acceptés par `POST /auth/v1/token` (jeton → utilisateur). */
     refreshTokens: new Map<string, string>(),
+    /** V4.5 — comptes à mot de passe (adresse → utilisateur, mot de passe) : `grant_type=password`, `PUT /user`. */
+    passwords: new Map<string, { uid: string; password: string }>(),
+    /** V4.5 — demandes de réinitialisation reçues (`POST /auth/v1/recover`). */
+    recoveries: [] as { email: string; redirectTo: string | null }[],
+    /** Revue V4.5 — intervalle minimal entre deux envois de réinitialisation à un compte existant (0 : aucun). */
+    recoverMinIntervalMs: 0,
+    lastRecoverySent: new Map<string, number>(),
+    /** V4.5 — utilisateurs dont le mot de passe a été changé (`PUT /auth/v1/user`), dans l'ordre. */
+    passwordUpdates: [] as string[],
   };
   return sim;
 }

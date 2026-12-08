@@ -32,6 +32,14 @@
  *    complet ; 4. récupération incrémentale ; 5. résolution du lot à l'issue inconnue (R5 :
  *    appliqué ou abandonné, jamais renvoyé) ; puis seulement, écritures de nouveau acceptées.
  *    Aucune file d'écritures hors ligne : rien n'est rejoué.
+ *
+ * Session révoquée (P56, V4.5) — avec `deps.reconnect` : PostgREST ne contrôle que la signature du
+ * jeton d'accès, encore utilisable jusqu'à son expiration après une révocation. L'application
+ * revérifie donc la session (`getUser`, contrôlée par le service d'authentification) avant chaque
+ * écriture et chaque page de récupération (`requireSession`, `guardSource`), au plus une fois par
+ * `SESSION_CHECK_FRESH_MS`. Session refusée → écriture refusée sans envoi (`CloudSessionEndedError`),
+ * synchronisation arrêtée, déconnexion locale (cache supprimé, D6). Le contrôle côté serveur (RLS ou
+ * durée de vie des jetons) relève de V6.2.
  */
 import type { DexieOptions } from 'dexie';
 import { REPOSITORY_METHODS, type NexoraRepository } from '../contracts';
@@ -184,6 +192,8 @@ export interface CloudReconnectDeps {
   onVerified?(userId: ID): void;
   /** Environnement (défaut : navigateur). `null` : aucun événement écouté. */
   readonly environment?: ConnectivityEnvironment | null;
+  /** P56 (V4.5) : fenêtre de fraîcheur de la vérification de session (défaut `SESSION_CHECK_FRESH_MS` ; tests). */
+  readonly sessionFreshMs?: number;
 }
 
 export interface CloudWorkspaceDeps {
@@ -224,6 +234,118 @@ export function refuseWhenOffline(repo: NexoraRepository, phase: () => Connectiv
   });
 }
 
+/**
+ * P56 (V4.5) : la session de cet espace a pris fin sur le serveur (mot de passe changé, déconnexion
+ * de tous les appareils, session révoquée) ; l'écriture a été refusée AVANT tout envoi : rien n'a été
+ * enregistré. La déconnexion locale (et la suppression du cache, D6) suit.
+ */
+export class CloudSessionEndedError extends Error {
+  constructor() {
+    super('Session terminée sur le serveur : écriture refusée, rien n’a été envoyé.');
+    this.name = 'CloudSessionEndedError';
+  }
+}
+
+/**
+ * P56 (V4.5) : fenêtre pendant laquelle une vérification RÉUSSIE de la session (`getUser`) dispense
+ * d'en refaire une avant une écriture ou une récupération. Elle est comptée depuis l'ENVOI de la
+ * vérification (borne prudente). Au-delà, toute écriture et toute récupération attendent une
+ * nouvelle vérification.
+ */
+export const SESSION_CHECK_FRESH_MS = 5_000;
+
+export type SessionVerdict = 'valid' | 'refused' | 'unavailable';
+
+/** Vérification de la session d'un espace (P56) : dédoublonnée, avec fenêtre de fraîcheur. */
+export interface SessionCheck {
+  /** `force` : ignore la fenêtre de fraîcheur (reconnexion). Une session refusée le reste. */
+  check(force?: boolean): Promise<SessionVerdict>;
+  readonly ended: boolean;
+}
+
+export function createSessionCheck(verify: () => Promise<SessionVerdict>, options: { freshMs?: number; now?: () => number; onRefused?: () => void } = {}): SessionCheck {
+  const { freshMs = SESSION_CHECK_FRESH_MS, now = Date.now, onRefused } = options;
+  let validUntil = -Infinity;
+  let ended = false;
+  let running: Promise<SessionVerdict> | null = null;
+  return {
+    get ended() {
+      return ended;
+    },
+    check(force = false) {
+      if (ended) return Promise.resolve('refused');
+      if (!force && !running && now() < validUntil) return Promise.resolve('valid');
+      running ??= (async (): Promise<SessionVerdict> => {
+        const sentAt = now();
+        let verdict: SessionVerdict;
+        try {
+          verdict = await verify();
+        } catch {
+          verdict = 'unavailable';
+        }
+        if (verdict === 'valid' && !ended) validUntil = sentAt + freshMs;
+        else validUntil = -Infinity;
+        if (verdict === 'refused' && !ended) {
+          ended = true;
+          onRefused?.();
+        }
+        return ended ? 'refused' : verdict;
+      })().finally(() => {
+        running = null;
+      });
+      return running;
+    },
+  };
+}
+
+/**
+ * Garde de session (P56, V4.5), EXTÉRIEURE au dépôt : en phase `online`, toute méthode qui n'est pas
+ * une lecture du cache attend la vérification de la session AVANT d'atteindre le dépôt. Session
+ * refusée → `CloudSessionEndedError` (rien d'envoyé) ; vérification impossible → `CloudOfflineError`
+ * (rien d'envoyé) et `onUnavailable` (consultation seule jusqu'à la reconnexion). Hors de la phase
+ * `online`, la méthode est transmise sans vérification : la garde de connectivité la refuse.
+ */
+export function requireSession(repo: NexoraRepository, phase: () => ConnectivityPhase, session: SessionCheck, onUnavailable: () => void): NexoraRepository {
+  return new Proxy(repo, {
+    get(target, prop) {
+      if (prop === WITH_BASE_VERSIONS) return forwardBaseVersions(target, (r) => requireSession(r, phase, session, onUnavailable));
+      const value = Reflect.get(target, prop, target);
+      if (typeof value !== 'function' || typeof prop !== 'string' || !REPOSITORY_METHOD_SET.has(prop) || READ_METHODS.has(prop)) return value;
+      return async (...args: unknown[]) => {
+        if (phase() === 'online' || session.ended) {
+          const verdict = await session.check();
+          if (verdict === 'refused') throw new CloudSessionEndedError();
+          if (verdict === 'unavailable') {
+            onUnavailable();
+            throw new CloudOfflineError();
+          }
+        }
+        return (value as (...a: unknown[]) => Promise<unknown>).apply(target, args);
+      };
+    },
+  });
+}
+
+/**
+ * Source de récupération gardée (P56, V4.5) : chaque page de `pull_changes` attend la vérification
+ * de la session. Refusée → `CloudReadError('unauthorized')` (aucune requête de données) ;
+ * vérification impossible → `CloudReadError('unavailable')` (nouvel essai au déclencheur suivant).
+ */
+export function guardSource(source: CloudReadSource, session: SessionCheck): CloudReadSource {
+  return {
+    kind: source.kind,
+    sessionUserId: () => source.sessionUserId(),
+    page: (q, offset, limit) => source.page(q, offset, limit),
+    count: (q) => source.count(q),
+    async pull(request) {
+      const verdict = await session.check();
+      if (verdict === 'refused') throw new CloudReadError('unauthorized', 'session terminée sur le serveur : aucune requête envoyée', { reason: 'session_ended' });
+      if (verdict === 'unavailable') throw new CloudReadError('unavailable', 'session non vérifiable : aucune requête envoyée', { reason: 'session_unverified' });
+      return source.pull(request);
+    },
+  };
+}
+
 type Resolvable = { [RESOLVE_UNCONFIRMED]: () => Promise<'none' | 'applied' | 'abandoned'> };
 
 export function createCloudWorkspacePort(deps: CloudWorkspaceDeps): CloudWorkspacePort {
@@ -232,14 +354,27 @@ export function createCloudWorkspacePort(deps: CloudWorkspaceDeps): CloudWorkspa
     open(userId, options = {}) {
       const cache = new CloudCacheDB(cloudCacheName(userId), { userId, dexie });
       const queue = createOperationQueue();
-      const sync = deps.source ? new CloudSync({ userId, cache, source: deps.source, queue }) : null;
+      const reconnectDeps = deps.reconnect;
+      // P56 (V4.5) : avec la reconnexion, la session est revérifiée (`getUser`) avant chaque écriture
+      // et chaque récupération ; refusée → synchronisation arrêtée, écritures refusées (la
+      // déconnexion locale, faite par `verifySession`, ferme l'espace et supprime le cache).
+      let syncRef: CloudSync | null = null;
+      const session = reconnectDeps
+        ? createSessionCheck(() => reconnectDeps.verifySession(userId), { freshMs: reconnectDeps.sessionFreshMs, onRefused: () => syncRef?.stop() })
+        : null;
+      const syncSource = deps.source && session ? guardSource(deps.source, session) : deps.source;
+      const sync = syncSource ? new CloudSync({ userId, cache, source: syncSource, queue }) : null;
+      syncRef = sync;
       const transport = typeof deps.transport === 'function' ? deps.transport() : deps.transport;
       const cloudRepo = new CloudRepository(userId, { cache, transport, queue });
       const reader = createCloudSnapshotReader(cache, userId);
-      const reconnectDeps = deps.reconnect;
-      const connectivity = reconnectDeps ? createConnectivity(userId, reconnectDeps, cloudRepo as unknown as Resolvable, queue, sync) : null;
+      const connectivity = reconnectDeps && session ? createConnectivity(userId, reconnectDeps, session, cloudRepo as unknown as Resolvable, queue, sync) : null;
       const inner = reloadOnConflict(cloudRepo, sync);
-      const repo = guardUnsupported(connectivity ? refuseWhenOffline(inner, () => connectivity.phase, (e) => connectivity.onWriteError(e)) : inner);
+      const repo = guardUnsupported(
+        connectivity && session
+          ? requireSession(refuseWhenOffline(inner, () => connectivity.phase, (e) => connectivity.onWriteError(e)), () => connectivity.phase, session, () => connectivity.onSessionUnavailable())
+          : inner,
+      );
       // Avec la connectivité, le retour du réseau passe par la reconnexion (session vérifiée d'abord).
       sync?.start(undefined, undefined, { online: !connectivity });
       connectivity?.start();
@@ -267,7 +402,7 @@ function isUnknownOutcome(e: unknown): boolean {
   return cause?.definitive !== true;
 }
 
-function createConnectivity(userId: ID, deps: CloudReconnectDeps, repo: Resolvable, queue: OperationQueue, sync: CloudSync | null) {
+function createConnectivity(userId: ID, deps: CloudReconnectDeps, session: SessionCheck, repo: Resolvable, queue: OperationQueue, sync: CloudSync | null) {
   const env = deps.environment === undefined ? browserConnectivity() : deps.environment;
   const listeners = new Set<() => void>();
   let phase: ConnectivityPhase = 'online';
@@ -294,12 +429,8 @@ function createConnectivity(userId: ID, deps: CloudReconnectDeps, repo: Resolvab
       return closed ? { status: 'closed' } : { status: 'failed', failure };
     };
     // 1-2. Session vérifiée AVANT tout le reste (aucun lot résolu, aucune écriture avant).
-    let verdict: 'valid' | 'refused' | 'unavailable';
-    try {
-      verdict = await deps.verifySession(userId);
-    } catch {
-      verdict = 'unavailable';
-    }
+    // P56 : même vérification que la garde des écritures, sans fenêtre de fraîcheur.
+    const verdict = await session.check(true);
     if (closed) return { status: 'closed' };
     if (verdict === 'refused') {
       set('offline', null); // la déconnexion locale ferme l'espace
@@ -359,6 +490,11 @@ function createConnectivity(userId: ID, deps: CloudReconnectDeps, repo: Resolvab
       if (!isUnknownOutcome(e)) return;
       // Issue inconnue : consultation seule jusqu'à la reconnexion complète (session vérifiée,
       // chargement, récupération, PUIS résolution du lot), même si le navigateur se dit en ligne.
+      goOffline();
+      if (!env || env.isOnline()) void reconnect();
+    },
+    /** P56 : session non vérifiable avant une écriture → consultation seule, puis reconnexion. */
+    onSessionUnavailable() {
       goOffline();
       if (!env || env.isOnline()) void reconnect();
     },

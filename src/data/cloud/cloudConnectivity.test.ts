@@ -15,7 +15,7 @@ import type { Account } from '@/domain/types';
 import { commitAs, put, seed } from '@/test/cloudData';
 import { CloudReadError, type CloudReadSource } from './CloudReader';
 import { createCloudDataPort } from './cloudLoadCycle';
-import { CloudOfflineError, createCloudWorkspacePort, type CloudWorkspace, type ConnectivityEnvironment } from './cloudWorkspace';
+import { CloudOfflineError, CloudSessionEndedError, createCloudWorkspacePort, type CloudWorkspace, type ConnectivityEnvironment } from './cloudWorkspace';
 import { MemoryTransport } from './MemoryTransport';
 import { UNCONFIRMED_CHANGESET } from './CloudRepository';
 import { CloudTransportError, type CloudTransport } from './transport';
@@ -52,6 +52,15 @@ function fakeEnv() {
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
+
+/**
+ * V4.5 (P56) : chaque écriture en ligne est précédée d'une vérification de la session. Verdicts
+ * successifs : le premier (vérification avant l'écriture) puis les suivants ; le dernier se répète.
+ */
+const verdicts = (...seq: ('valid' | 'refused' | 'unavailable')[]) => {
+  let i = 0;
+  return async () => seq[Math.min(i++, seq.length - 1)];
+};
 
 /** Appareil : cache chargé (cycle réel), espace ouvert avec connectivité ; tout est journalisé. */
 async function device(options: { verdict?: () => Promise<'valid' | 'refused' | 'unavailable'>; failLoad?: () => Error | null } = {}) {
@@ -166,7 +175,9 @@ describe('V4.4 — reconnexion : ordre imposé', () => {
     d.net.goOffline();
     expect(await d.conn.reconnect()).toEqual({ status: 'sessionRefused' });
     expect(d.log).toEqual(['verify']);
-    await expect(d.space.repo.createAccount(account('X'))).rejects.toBeInstanceOf(CloudOfflineError);
+    // V4.5 (P56) : session refusée → écriture refusée comme « session terminée », sans aucun envoi.
+    await expect(d.space.repo.createAccount(account('X'))).rejects.toBeInstanceOf(CloudSessionEndedError);
+    expect(d.log).toEqual(['verify']);
     d.space.close();
   });
 
@@ -218,10 +229,10 @@ describe('V4.4 — R5 : lot à l’issue inconnue, résolu au retour du réseau,
     d.net.goOffline();
     // Hors ligne : aucune résolution tentée, aucune écriture possible.
     await expect(d.space.repo.createAccount(account('Autre'))).rejects.toBeInstanceOf(CloudOfflineError);
-    expect(d.log).toEqual(['commit']);
+    expect(d.log).toEqual(['verify', 'commit']); // V4.5 (P56) : session vérifiée avant l'écriture
     d.net.goOnline();
     expect(await d.conn.reconnect()).toEqual({ status: 'online', unconfirmed: 'applied' });
-    expect(d.log).toEqual(['commit', 'verify', 'load', 'record', 'pull', 'resolve']);
+    expect(d.log).toEqual(['verify', 'commit', 'verify', 'load', 'record', 'pull', 'resolve']);
     expect(pending(d.space)).toBeNull();
     expect(d.accepted()).toBe(1); // jamais renvoyé
     expect((await d.accounts()).filter((n) => n === 'Incertain')).toHaveLength(1);
@@ -284,7 +295,7 @@ describe('V4.4 — R5 sans passage hors ligne (navigateur toujours « en ligne �
     await expect(d.space.repo.createAccount(account('Pendant'))).rejects.toBeInstanceOf(CloudOfflineError);
     await settled(d);
     expect(d.conn.phase).toBe('online');
-    expect(d.log).toEqual(['commit', 'verify', 'load', 'record', 'pull', 'resolve']);
+    expect(d.log).toEqual(['verify', 'commit', 'verify', 'load', 'record', 'pull', 'resolve']); // V4.5 (P56) : vérification avant l'écriture
     expect(pending(d.space)).toBeNull();
     await d.space.repo.createAccount(account('Suivant'));
     expect(d.accepted()).toBe(2);
@@ -299,7 +310,7 @@ describe('V4.4 — R5 sans passage hors ligne (navigateur toujours « en ligne �
     await expect(d.space.repo.createAccount(account('Jamais'))).rejects.toBeInstanceOf(CloudTransportError);
     await settled(d);
     expect(d.conn.phase).toBe('online');
-    expect(d.log).toEqual(['commit', 'verify', 'load', 'record', 'pull', 'resolve']);
+    expect(d.log).toEqual(['verify', 'commit', 'verify', 'load', 'record', 'pull', 'resolve']); // V4.5 (P56) : vérification avant l'écriture
     expect(pending(d.space)).toBeNull();
     expect(d.accepted()).toBe(0);
     expect(d.server.rows(d.uid, 'accounts').map((a) => (a as { name: string }).name)).not.toContain('Jamais');
@@ -307,27 +318,30 @@ describe('V4.4 — R5 sans passage hors ligne (navigateur toujours « en ligne �
   });
 
   it('session refusée → aucune résolution, aucune écriture ; le lot n’est jamais renvoyé', async () => {
-    const d = await device({ verdict: async () => 'refused' });
+    // V4.5 (P56) : session valide à l'écriture, révoquée avant la reconnexion.
+    const d = await device({ verdict: verdicts('valid', 'refused') });
     d.server.loseResponseNext = new TypeError('fetch failed');
     await expect(d.space.repo.createAccount(account('Incertain'))).rejects.toBeInstanceOf(CloudTransportError);
     await settled(d);
-    await expect(d.space.repo.createAccount(account('Après révocation'))).rejects.toBeInstanceOf(CloudOfflineError);
-    expect(d.log).toEqual(['commit', 'verify']);
+    await expect(d.space.repo.createAccount(account('Après révocation'))).rejects.toBeInstanceOf(CloudSessionEndedError);
+    expect(d.log).toEqual(['verify', 'commit', 'verify']);
     expect(d.accepted()).toBe(1);
     d.space.close();
   });
 
   it('service injoignable → reste en consultation seule, lot conservé, rien résolu ; plus tard : appliqué une seule fois', async () => {
-    let verdict: 'valid' | 'unavailable' = 'unavailable';
-    const d = await device({ verdict: async () => verdict });
+    // V4.5 (P56) : session valide à l'écriture, service injoignable à la reconnexion automatique.
+    const next = verdicts('valid', 'unavailable');
+    let recovered = false;
+    const d = await device({ verdict: () => (recovered ? Promise.resolve('valid' as const) : next()) });
     d.server.loseResponseNext = new TypeError('fetch failed');
     await expect(d.space.repo.createAccount(account('Plus tard'))).rejects.toBeInstanceOf(CloudTransportError);
     await settled(d);
     expect(d.conn.phase).toBe('offline');
     expect(d.conn.lastFailure).toBe('unavailable');
     expect(pending(d.space)).toEqual(expect.any(String));
-    expect(d.log).toEqual(['commit', 'verify']);
-    verdict = 'valid';
+    expect(d.log).toEqual(['verify', 'commit', 'verify']);
+    recovered = true;
     expect(await d.conn.reconnect()).toEqual({ status: 'online', unconfirmed: 'applied' });
     expect(d.accepted()).toBe(1);
     d.space.close();

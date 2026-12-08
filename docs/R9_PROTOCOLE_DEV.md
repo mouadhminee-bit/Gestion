@@ -4,7 +4,11 @@
 clôture de V4.5. Aucune action sur PROD. La campagne R9 elle-même n'a entraîné aucun commit ni
 push ; V4.4 a été versionnée ultérieurement par le commit
 `364309a1b86fa130f5694e28bdfcb6bab5a593d6` (07/12/2026), local et non poussé à cette date.
-V4.5 n'est pas commencée.
+
+**Mise à jour du 08/12/2026 (V4.5).** V4.5 a été développée et qualifiée **en local**. Le rejeu de
+R9 sur le code V4.5 est **préparé et répété en local, mais non exécuté sur DEV** (§ 13). Son
+exécution attend l'examen de V4.5 par l'utilisateur et une **nouvelle autorisation**
+(`AUTORISATION-R9-NEXORA-DEV-V45`).
 
 ## 1. Définition originale de R9
 
@@ -575,3 +579,116 @@ Les garanties V3.7 sont donc vérifiées sur le code V4.4, sur la vraie Auth DEV
   - Firefox et Safari ;
   - performance ;
   - intrusion en écriture (RLS inchangée).
+
+## 13. Rejeu à la clôture de V4.5 — préparation locale (08/12/2026)
+
+**Cadre.** Mission V4.5 exclusivement locale. Le rejeu est **préparé et répété en local, sans
+aucune exécution sur DEV**. Aucune connexion à NEXORA-DEV ni à PROD, aucune clé DEV lue (dossier
+`local/` non consulté), aucun commit. Les outils et preuves de V4.4 (`r9-dev/`) ne sont **pas
+modifiés** : le rejeu travaille sur des copies, dans `/workspaces/nexora-n2/v4-5/r9-rejeu/`.
+
+### 13.1 Ce que V4.5 change pour R9
+
+- **`CloudApp`** :
+  - `CloudBoot` s'abonne aux événements d'authentification **seulement** pour un retour de lien
+    de réinitialisation (code **et** marqueur `nexora_flow=recovery`). Les retours de lien
+    d'inscription (R9-2) suivent donc le même chemin qu'en V4.4.
+  - Barrière : écran de réinitialisation en attente, compte désactivé hors ligne.
+- **`useCloudSession`** : ajout de `signOutEverywhere`. La déconnexion `local` (R9-4, R9-5) est
+  inchangée.
+- **`cloudWorkspace` (P56)** : un `GET /auth/v1/user` précède désormais chaque écriture et chaque
+  page de `pull_changes`. Le garde-fou de `r9dev.cjs` **autorise déjà** `GET /auth/v1/user`
+  (§ 11.3) : aucun garde-fou n'a été assoupli. Les 4 lots de R9-3 restent conformes, puisque la
+  vérification ne crée aucun lot.
+- `recover` et `PUT /auth/v1/user` restent **bloqués** par le garde-fou : R9 ne teste pas la
+  réinitialisation sur DEV (voir § 13.5).
+
+### 13.2 Outils (copies adaptées)
+
+Les copies sont dans `v4-5/r9-rejeu/scripts/`, avec un nouveau manifeste `SHA256SUMS` vérifié
+par chaque lanceur.
+
+| Fichier | Adaptation |
+|---|---|
+| `r9dev.cjs` | Jeton d'autorisation **`AUTORISATION-R9-NEXORA-DEV-V45`** (le jeton V44 est refusé) ; en-tête. Aucune autre ligne modifiée |
+| `lancer.sh` | Chemins du rejeu ; module local `CloudApp-BMBPBduG.js` (build final, après la revue ; build de la répétition conservé dans `build/build-local-avant-revue/`) ; identifiants S2L **lus** dans `r9-dev/` (compte fictif local existant, non modifié) ; module DEV fourni par `R9_CLOUDAPP_DEV` (connu seulement après le build DEV), arrêt s'il est absent |
+| `executer.sh` | Chemins et jeton V45 ; référence de structure locale = relevé V4.4 (`local-schema-avant-final-20261206T204233Z.txt`) ; **phase 0 DEV** : le compte `R9DEV` de V4.4 (uid `a549ea6a…`), **conservé**, doit être le **seul** compte de campagne, sans session ni jeton. Tout autre état arrête avant la campagne |
+| `comparer-etat.py` | Contrôle ajouté `R9DEV_ANCIENS_DONNEES` : l'inventaire du compte V4.4 doit rester identique |
+| `autotest-refus.sh` | Jeton V45, cas « jeton V4.4 refusé » ajouté, clé DEV **factice** (rôle `anon`, projet NEXORA-DEV, signature factice) : aucune clé réelle n'est nécessaire, puisque les refus sont décidés avant tout réseau |
+| `autotest-garde-fous.sh` | Chemins du rejeu |
+| `build-dev.sh` (nouveau) | Build DEV depuis l'**archive des sources V4.5** (décision B), deux fois, comparaison, seule URL intégrée = NEXORA-DEV, nom du module Cloud. Exige le jeton V45 et la clé publique DEV fournie à l'exécution. Mode d'autotest à clé factice, avec sorties hors de `build/` |
+| `sql-lecture.sh`, `schema.sql`, `r9dev-etat.sql`, `comparer-schema.py`, `serveur-statique.cjs`, `sans-reseau.cjs`, `prep-s2-local.cjs` | Copies identiques |
+
+**Sources V4.5 archivées** dans `v4-5/sources/`, comme en V4.4 : liste, empreintes, archive tar,
+état Git, diff par rapport à `60bb7ff` (§ 13.3).
+
+### 13.3 Résultats mesurés en local
+
+Code V4.5 **avant la revue technique**, build local `CloudApp-Cr6Ji0cA.js` (GoTrue v2.197.0,
+Chromium). La revue du 08/12/2026 a corrigé la demande de réinitialisation, qui n'est jamais
+appelée par R9 (`recover` est bloqué par le garde-fou). Le module `CloudApp` et tous les autres
+fragments du build final ont un contenu identique ; seul le fragment `auth` diffère (suivi
+technique, « Revue technique »). La répétition n'a donc pas été refaite. Les refus avant réseau ont
+été rejoués sur les outils pointés vers le build final : **18 / 18**. Preuves dans
+`v4-5/r9-rejeu/preparation/` et `v4-5/r9-rejeu/repetition/`.
+
+| Contrôle | Résultat |
+|---|---|
+| Refus avant réseau (`autotest-refus.sh`, préchargement `sans-reseau.cjs`, clé DEV factice) | **18 / 18**, dont « jeton V4.4 refusé » |
+| Refus des lanceurs | `executer.sh dev` sans jeton ou avec le jeton V44 → code 3 ; `lancer.sh dev` sans module DEV → code 10 ; `build-dev.sh` sans jeton → code 3 |
+| Procédure enchaînée `executer.sh local` | Phase 0 : structure identique à la référence V4.4. Campagne **45 / 45**, 0 requête bloquée, 0 erreur JavaScript, 4 lots |
+| Vrai PKCE local (R9-2) | Code retiré **3 ms avant** le montage du routeur ; routeur monté **4 ms après** l'échange ; aucune requête `/health` |
+| Comparaison SQL avant / après | **11 / 11**, dont le nouveau contrôle `R9DEV_ANCIENS_DONNEES` (27 inventaires antérieurs identiques) |
+| Garde-fous (`autotest-garde-fous.sh`) | **11 / 11** : blocage avant envoi, arrêt sur le premier blocage, sessions fermées (204) |
+| Comparateur et phase 0 DEV | Fichiers seulement, sur les relevés DEV de V4.4. Phase 0 acceptée sur l'état actuel attendu (compte V4.4 seul, sans session) et refusée sur l'état antérieur ; comparaison conforme **10 / 10** ; altération de l'ancien compte détectée |
+| `build-dev.sh` (clé **factice**, sorties hors de `build/`) | Refus sans dossier dédié et sans clé factice. Build reproductible (85 fichiers), seule URL intégrée = NEXORA-DEV, module Cloud identifié |
+| Archive des sources V4.5 (`v4-5/sources/`, 351 fichiers) | Avant la revue (`bd278c4e…`, conservée dans `sources/avant-revue/`) : build construit depuis l'extrait identique au build `CloudApp-Cr6Ji0cA.js`. **Après la revue** (`28263444…`) : extrait conforme aux empreintes, build construit depuis l'extrait **identique octet pour octet** au build final `CloudApp-BMBPBduG.js` (85 fichiers) |
+
+**Non couvert localement** (déductions) :
+- le courriel d'inscription par Mailtrap et les relevés SQL sur DEV (outils inchangés, validés sur
+  DEV en V4.4) ;
+- le nom du module Cloud du build DEV réel : il dépend de la clé intégrée et ne sera connu qu'au
+  build autorisé.
+
+### 13.4 Procédure sur DEV (après examen de V4.5 et autorisation explicite)
+
+Prérequis :
+- **réserve V45-1 vérifiée sur DEV** (lecture de la configuration Auth, autorisation distincte) :
+  vérification préalable à la qualification distante, puis à refaire sur PROD avant tout
+  déploiement (§ 13.5) ;
+- **décision** sur le versionnement : construire depuis l'archive `v4-5/sources/` (code qualifié)
+  ou depuis un commit V4.5 reproduisant ses empreintes ;
+- **clé publique DEV** dans `SUPABASE_ANON_KEY`, accès **Mailtrap** (lecture), mot de passe de
+  lecture SQL (`SUPABASE_DB_PASSWORD`), fournis par l'utilisateur ;
+- **jeton** `AUTORISATION-R9-NEXORA-DEV-V45`.
+
+```bash
+cd /workspaces/nexora-n2/v4-5/r9-rejeu && R9_AUTORISATION=AUTORISATION-R9-NEXORA-DEV-V45 ./scripts/build-dev.sh
+```
+
+```bash
+cd /workspaces/nexora-n2/v4-5/r9-rejeu && R9_CLOUDAPP_DEV=<module indiqué par build-dev.sh> ./scripts/lancer.sh blanc-dev
+```
+
+```bash
+cd /workspaces/nexora-n2/v4-5/r9-rejeu && R9_AUTORISATION=AUTORISATION-R9-NEXORA-DEV-V45 R9_CLOUDAPP_DEV=<module indiqué par build-dev.sh> ./scripts/executer.sh dev
+```
+
+Le contrôle à blanc (`blanc-dev`) n'émet aucune requête vers DEV. La procédure enchaînée reprend
+§ 11.7 : phase 0 en lecture seule, campagne R9-1 à R9-6, relevés après, comparaisons, manifeste.
+Inventaire attendu : **un second** compte `r9dev-…` (41 lignes, 4 lots, aucune session), le compte
+V4.4 inchangé, `last_sign_in_at` de S2 mis à jour.
+
+### 13.5 Points ouverts pour la décision de l'utilisateur
+
+- **Adresse de retour de la réinitialisation** (réserve V45-1 du suivi). Il faut vérifier que
+  l'Auth de DEV, puis celle de PROD, accepte `<origine>/?nexora_flow=recovery`. R9 ne le couvre
+  pas. Il y a deux possibilités :
+  - lire la configuration Auth en lecture seule ;
+  - ajouter une étape « réinitialisation » à la campagne : 1 demande, 1 courriel Mailtrap, 1
+    changement de mot de passe du compte de campagne. Cela ouvrirait `recover` et
+    `PUT /auth/v1/user` dans le garde-fou.
+
+  Ces deux possibilités demandent une autorisation distincte. **Rien n'est préparé** pour la
+  seconde.
+- **Sort du compte `R9DEV` de V4.4** (décision A6) : conservé ; le rejeu en tient compte.

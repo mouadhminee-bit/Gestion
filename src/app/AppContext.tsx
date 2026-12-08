@@ -53,6 +53,12 @@ export interface CloudAccount {
   readonly email: string;
   /** Déconnexion : clé du message d'erreur, ou `null` si elle a réussi. */
   signOut(): Promise<MessageKey | null>;
+  /** V4.5 : déconnexion de tous les appareils (celui-ci compris) ; absente si indisponible. */
+  signOutEverywhere?(): Promise<MessageKey | null>;
+  /** V4.5 : changement de mot de passe (mot de passe actuel vérifié) ; absent si indisponible. */
+  changePassword?(current: string, next: string): Promise<MessageKey | null>;
+  /** V4.5 : espace hors ligne de démarrage — gestion du compte indisponible. */
+  readonly offline?: boolean;
 }
 
 /** Source de l'instantané affiché : le dépôt (mode local) ou un lecteur du cache (mode Cloud). */

@@ -93,6 +93,9 @@ function cloudErrorKey(e: unknown): MessageKey | null {
     case 'CloudOfflineError':
       // V4.4 : hors ligne, consultation seule — rien n'est enregistré ni mis en file.
       return 'cloud.offline.write';
+    case 'CloudSessionEndedError':
+      // P56 (V4.5) : session terminée sur le serveur — rien n'a été envoyé ; reconnexion nécessaire.
+      return 'cloud.session.ended';
     case 'CloudWriteDisabledError':
       return 'cloud.write.rejected';
     case 'CloudProtocolError':
