@@ -2056,7 +2056,8 @@ Les décisions V4.0 A à F sont respectées. Aucune migration, aucune dépendanc
 `abc70e04…`).
 
 **Statut de R9.** **Levée pour V4.4 ; à rejouer à la clôture de V4.5** (arbitrage A ; nouvelle
-autorisation). Le périmètre est le périmètre minimal approuvé (décision C) :
+autorisation). *Mise à jour du 08/12/2026 : rejouée sur le code V4.5, PASS (« Rejeu R9 sur
+NEXORA-DEV », section V4.5).* Le périmètre est le périmètre minimal approuvé (décision C) :
 - vrai PKCE ;
 - ordre de démarrage ;
 - barrière de session ;
@@ -2361,6 +2362,7 @@ Détail : `docs/R9_PROTOCOLE_DEV.md`, § 13. Outils et preuves dans
   - Ces étapes attendent l'examen de V4.5 et une **nouvelle autorisation**.
   - *Mise à jour du 08/12/2026 : le prérequis V45-1 est levé sur DEV (« V45-1 et campagne
     V45-REC sur NEXORA-DEV ») ; le rejeu R9 lui-même reste à exécuter.*
+  - *Mise à jour du 08/12/2026 : rejeu exécuté sur DEV, **PASS** (« Rejeu R9 sur NEXORA-DEV »).*
   - La clé publique DEV n'a pas été lue : le dossier `local/` n'a pas été touché.
 
 ### Limites et réserves
@@ -2374,7 +2376,7 @@ Détail : `docs/R9_PROTOCOLE_DEV.md`, § 13. Outils et preuves dans
 | V45-5 | **P56, fenêtre résiduelle côté application** : jusqu'à 5 s après une vérification réussie ; un appareil inactif détecte la révocation à la synchronisation suivante (≤ 60 s) | Compromis entre le coût (un `getUser` par cycle de synchronisation de 60 s, et avant une écriture si la dernière vérification date de plus de 5 s) et la latence de détection | Une requête directe à PostgREST avec un jeton révoqué reste acceptée jusqu'à l'expiration du jeton (1 h par défaut) : **seul un contrôle côté serveur peut l'empêcher** | **V6.2** (qualification de sécurité) | Modification serveur (RLS ou fonction de vérification de session) |
 | V45-6 | **Appareil révoqué hors ligne** : l'accès en consultation hors ligne de 7 jours (V4.4) reste ouvert tant que l'appareil ne revient pas en ligne | Pas de vérification possible sans réseau | Consultation locale du cache seulement ; aucune écriture ; révocation appliquée au retour du réseau | Limite acceptée (décision V4.4) ; à réexaminer en V6.2 | — |
 | V45-7 | Changement d'adresse e-mail et suppression du compte **non livrés** | Hors de la ligne V4.5 du plan directeur | — | V6 (RGPD) ou décision | — |
-| V45-8 | R9 à rejouer sur NEXORA-DEV avec le code V4.5 | Arbitrage A de V4.4 ; mission locale | Garanties V3.7 vérifiées seulement en local sur le code V4.5 | Après examen de V4.5 | **Nouvelle autorisation** `AUTORISATION-R9-NEXORA-DEV-V45` |
+| V45-8 | R9 à rejouer sur NEXORA-DEV avec le code V4.5 | Arbitrage A de V4.4 ; mission locale | Aucun : **PASS sur DEV le 08/12/2026**, campagne **43 / 0**, SQL **11 / 0** (« Rejeu R9 sur NEXORA-DEV ») | **Levée** (08/12/2026) | Autorisation `AUTORISATION-R9-NEXORA-DEV-V45`, donnée et utilisée |
 | V45-9 | Vérification du **mot de passe actuel côté application seulement** ; le service ne l'exige pas (réauthentification désactivée en local ; réglage DEV/PROD non lu) | La vérification serveur dépend d'un réglage Auth distant (« changement de mot de passe sécurisé ») | Avec un jeton d'accès volé, un attaquant peut changer le mot de passe sans connaître l'actuel, par l'API | **V6.2** (qualification de sécurité), avec le **contrôle du réglage Auth** « changement de mot de passe sécurisé » (Supabase `secure_password_change`) sur DEV puis PROD | Lecture puis modification éventuelle de la configuration Auth distante |
 | V45-10 | La réponse neutre couvre aussi le **quota d'envoi** du projet (même code d'erreur) | Distinguer les deux cas révélerait l'existence du compte | Quota atteint : l'utilisateur ne reçoit pas de courriel et doit redemander plus tard | Limite acceptée ; quota à vérifier avec la configuration SMTP (V6) | — |
 
@@ -2641,35 +2643,142 @@ local, non poussé à cette date.
 parcours « Mot de passe oublié » de V4.5 est qualifié de bout en bout sur NEXORA-DEV. Aucun autre
 compte, aucune donnée métier et aucun élément du schéma n'ont changé.
 
-### Verdict
+### Rejeu R9 sur NEXORA-DEV (08/12/2026)
 
-**État de V4.5 au 08/12/2026, après V45-REC.**
-- **Développement et qualification locale : terminés, sans défaut ouvert de l'application.**
-  - Les deux éléments de la ligne V4.5 du plan directeur sont livrés et mesurés en navigateur réel
-    sur la pile locale : mot de passe oublié et réinitialisation ; section « Compte »
-    (changement de mot de passe, déconnexion de tous les appareils).
-  - P56 est traité côté application.
-  - Garanties antérieures préservées, mesurées sur le code V4.5 : V3.7 (`CloudBoot.test.ts`
-    inchangé ; vrai PKCE local en R9 : code retiré avant le routeur) ; V4.2, V4.3, V4.4 (suite
-    complète ; 137 contrôles navigateur V4.4 sans échec, mesurés sur le build avant la revue,
-    dont le module `CloudApp` est identique au build final).
-- **Versionnement** : commit `8cba568`, local, non poussé à cette date.
-- **V45-1 : PASS sur DEV**, qualification réelle comprise ; **V45-REC : PASS** (navigateur
-  44 / 0, SQL 10 / 0).
+**Cadre.** Autorisation explicite de l'utilisateur, jeton `AUTORISATION-R9-NEXORA-DEV-V45`, DEV
+seulement. Le protocole a été exécuté tel que décrit dans `R9_PROTOCOLE_DEV.md`, § 13.4 :
+- build DEV ;
+- contrôle à blanc ;
+- procédure enchaînée (phase 0 en lecture seule, campagne R9-1 à R9-6, relevés après,
+  comparaisons, manifeste).
 
-**V4.5 n'est PAS déclarée clôturée.** Un critère de clôture reste ouvert :
-1. **R9** (réserve V45-8) : le parcours V3.7 sur NEXORA-DEV doit être rejoué sur le code V4.5
-   (risque R9 du cadrage V4.0, arbitrage A). Le rejeu est prêt et répété en local ; son prérequis
-   V45-1 est levé sur DEV. Son exécution exige l'autorisation `AUTORISATION-R9-NEXORA-DEV-V45`.
+Il n'y a eu aucune nouvelle tentative ni aucun arrêt, aucun accès à PROD, aucun changement de
+schéma ou de configuration Supabase, aucun commit et aucun push.
 
-**Avant tout déploiement de V4.5 en PROD** (hors critères de clôture) : V45-1 sur PROD (lecture de
-la configuration Auth de PROD).
+**Protocole et outils inchangés** (mesuré) :
+- les 14 fichiers de `r9-rejeu/scripts/` sont conformes à leur manifeste, vérifié par chaque
+  lanceur, et au manifeste `v4-5/SHA256SUMS` de la clôture ;
+- les outils et preuves de V4.4 (`r9-dev/`) sont conformes à leurs manifestes, et aucun fichier n'y
+  a été créé ou modifié ;
+- le garde-fou n'est pas assoupli : `recover` et `PUT /auth/v1/user` restent bloqués.
 
-**Réserves maintenues :**
-- **affectées à V6.2, non résolues** : V45-5 (P56 côté serveur) et V45-9 (vérification du mot de
-  passe actuel côté serveur, avec le contrôle du réglage `secure_password_change`) ;
-- **limites acceptées** : V45-2, V45-3, V45-4, V45-6, V45-7, V45-10.
+**Build (mesuré).**
+- Construit deux fois depuis l'archive `28263444…`, dont les 319 fichiers hors `docs/` sont
+  identiques au commit `8cba568` : build reproductible, 85 fichiers.
+- Seule URL intégrée : NEXORA-DEV.
+- Module `CloudApp-DKn_2RwZ.js` ; liste des empreintes du build `f1f0e906…`, **identique au build
+  de V45-REC**.
+- Contrôle à blanc : **4 / 4**, aucune requête vers DEV ni vers Mailtrap.
+
+**Campagne (mesurée le 08/12/2026, de 23:33:00 à 23:33:39 UTC) : 43 PASS / 0 FAIL**, le même total
+que R9 sur DEV en V4.4.
+
+| Étape | Mesuré sur DEV |
+|---|---|
+| Phase 0 (lecture seule) | Structure identique à la référence T5 (20 lignes) ; `r9dev=1`, compte V4.4 `a549ea6a…` sans session ni jeton ; 10 utilisateurs, 6 sessions, 6 jetons actifs, 0 flux PKCE |
+| Préalables et build servi (6) | GoTrue v2.199.0 ; Mailtrap lisible ; URL et clé intégrées ; module `CloudApp-DKn_2RwZ.js` ; 85 / 85 fichiers servis identiques |
+| R9-1, liens invalides (4) | Code sans vérificateur, lien expiré, route protégée sans lien : écran de connexion, adresse nettoyée avant le montage du routeur, aucune requête API |
+| R9-2, inscription et vrai PKCE (12) | Route protégée sans session : connexion ; défi S256, retour `http://localhost:5173/` vérifié **avant** ouverture ; lien `type=signup`, jeton `pkce_` ; échange PKCE 200 ; code retiré **3 ms avant** le montage du routeur, routeur monté **4 ms après** l'échange ; 0 requête `/health` ; session ouverte |
+| R9-3, accueil et synchronisation (3) | Solde affiché ; 4 lots, tous `applied` ; cache égal au serveur sur 18 tables |
+| R9-4, restauration de session (4) | `getUser` avant la première lecture de données ; instantané identique après rechargement ; nouveau contexte sans session : connexion |
+| R9-5, deux onglets (2) | Déconnexion `local` 204 propagée ; second onglet revenu à la connexion ; cache supprimé |
+| R9-6, isolation de S2 (8) | Aucune donnée de la campagne dans l'interface, le cache ou l'API de S2 (0 ligne étrangère sur 18 tables) ; données de S2 inchangées ; déconnexion 204 |
+| Fin (4) | 0 requête bloquée, plafonds respectés ; 0 erreur JavaScript ; module Cloud attendu chargé |
+
+**Comparaison SQL avant / après : 11 PASS / 0 FAIL** (mesurée).
+- **Identiques avant et après** :
+  - comptes hors R9 : 9, même empreinte, **compte V45REC compris** ;
+  - sessions hors R9 et S2 : 6 ;
+  - données métier hors R9 : 255 lignes ;
+  - les 8 comptes connus ;
+  - sessions de S2 : 0 ;
+  - inventaire du compte R9DEV de V4.4 ;
+  - schéma : 20 lignes, migrations, fonctions et empreintes RLS, droits et fonctions comprises.
+- **Totaux** : utilisateurs 10 → 11 ; sessions 6 → 6 ; jetons actifs 6 → 6 ; flux PKCE 0 → 0.
+- **Nouveau compte de campagne** `r9dev-…` (`3405974c…`) : confirmé, 0 session, 0 jeton, 0 flux,
+  4 / 4 lots appliqués, inventaire de 41 lignes, aucune suppression.
+- **S2** : seule sa dernière connexion change, comme le prévoit le protocole.
+
+**Contrôle complémentaire du compte V45REC** (mesuré, lecture seule, outils de V45-REC) :
+- les lignes du compte dédié, de son journal et de ses données sont **identiques** à l'état de fin
+  de V45-REC ;
+- les écarts des totaux s'expliquent tous par le nouveau compte R9DEV : +1 utilisateur ; +41 lignes
+  métier, 295 → 336.
+
+**Comptes de campagne conservés sur DEV** : `R9DEV` de V4.4 (`a549ea6a…`), `R9DEV` de V4.5
+(`3405974c…`) et V45REC (`d492b489…`). Aucun n'a de session. Leur sort fera l'objet d'une décision
+distincte de l'utilisateur (décision A6).
+
+**Preuves** (`/workspaces/nexora-n2/v4-5/r9-rejeu/`) :
+- `campagne/` : journal enchaîné, résultats, relevés SQL avant et après ; manifeste
+  `campagne/SHA256SUMS` (8 fichiers, `6001d3c1…`) ;
+- `controle-v45rec/` : relevé complémentaire, avec son manifeste (`839768c6…`) ;
+- `preparation/` : `build-dev-20261208T233220Z.out`, `controle-a-blanc/blanc-dev-20261208T233251Z.txt`,
+  `execution-dev.out` ;
+- manifeste complémentaire `SHA256SUMS-execution-dev-20261208` (20 fichiers, `0b9bb253…`) ;
+- identifiants du nouveau compte dans `r9-rejeu/compte/` (mode 600, hors manifestes).
+
+Les manifestes antérieurs n'ont pas été modifiés et sont vérifiés conformes : `v4-5/SHA256SUMS`,
+`r9-dev/` et `v45-recuperation-dev/`. **Aucun secret** dans les preuves : clé `anon`, mot de passe
+SQL, jeton Mailtrap, identifiants du compte de campagne et de S2, jetons `pkce_` et JWT contrôlés,
+0 occurrence.
+
+**Déductions, non mesurées.**
+- R9 ne couvre ni la réinitialisation, qualifiée séparément par V45-REC, ni le mode hors ligne D4,
+  qualifié en local en V4.4.
+- La tentative d'intrusion en écriture de l'étape 9 de V3.7 n'est toujours pas reprise (décision C).
+  La RLS est inchangée depuis T5, ce que confirme la comparaison du schéma.
+
+**Conclusion.** **R9 (V45-8) : PASS sur DEV avec le code V4.5 ; réserve levée.**
+
+### Verdict — clôture de V4.5 (08/12/2026)
+
+**V4.5 est CLÔTURÉE techniquement et documentairement**, sur autorisation de l'utilisateur, sans
+réserve bloquante.
+
+**Périmètre livré**, comparé à la ligne V4.5 du plan directeur V1 (« Compte : mot de passe oublié
+et réinitialisation, section « Compte » dans les paramètres ») :
+- mot de passe oublié et réinitialisation ;
+- section « Compte » : changement de mot de passe, déconnexion de tous les appareils ;
+- P56 traité côté application (vérification de session avant chaque écriture et chaque page de
+  `pull_changes`).
+
+**Validations.**
+- **Locales** (mesurées) : qualification complète, revue indépendante (défaut d'énumération
+  corrigé) ; garanties V3.7, V4.2, V4.3 et V4.4 préservées.
+- **DEV** (mesurées) :
+  - V45-1 : PASS sur DEV ;
+  - V45-REC : PASS (navigateur 44 / 0, SQL 10 / 0) ;
+  - R9 / V45-8 : PASS (campagne 43 / 0, SQL 11 / 0).
+  Le même build (`CloudApp-DKn_2RwZ.js`), construit depuis le code du commit `8cba568`, a servi
+  aux deux campagnes.
+
+**Affectation des réserves.**
+
+| Réserve | État |
+|---|---|
+| V45-1 | **PASS sur DEV**. **PROD : configuration Auth à vérifier avant tout déploiement de V4.5** |
+| V45-8 (R9) | **PASS sur DEV**, levée |
+| V45-5 (P56 côté serveur), V45-9 (mot de passe actuel côté serveur, réglage `secure_password_change`) | **Affectées à V6.2**, non résolues |
+| V45-2, V45-3, V45-4, V45-6, V45-7, V45-10 | **Limites acceptées** |
+
+**Portée de la clôture au regard du plan directeur V1.**
+- **Fait** : la clôture porte sur l'étape V4.5, comme pour V4.4 : les deux éléments de sa ligne
+  sont livrés et qualifiés.
+- **Fait** : le plan ne fixe de critères mesurables (§ 7, « Synchronisé multi-appareils ») qu'à la
+  clôture de la **phase V4**.
+- **Non fait** : ces critères n'ont pas été réévalués de façon consolidée dans cette mission. La
+  clôture de la phase V4 n'est donc **pas** déclarée ici.
+
+**Hors du périmètre de la clôture** (décisions distinctes de l'utilisateur) :
+- vérification V45-1 sur PROD, préalable à tout déploiement ;
+- sort des comptes de campagne conservés sur DEV ;
+- push et déploiement.
+
+**État Git.**
+- Commits **locaux, non poussés** : `8cba568` (V4.5, 42 fichiers) et `f08d4f4` (documentation
+  V45-1 et V45-REC).
+- La présente consolidation documentaire n'est pas encore versionnée.
 
 Aucune migration, aucune dépendance modifiée. Preuves : `/workspaces/nexora-n2/v4-5/` (manifeste
-`SHA256SUMS`) et `/workspaces/nexora-n2/v4-5/v45-recuperation-dev/` (manifestes propres). En attente
-de la décision de l'utilisateur sur le rejeu R9.
+`SHA256SUMS`), `v45-recuperation-dev/` et `r9-rejeu/` (manifestes propres).

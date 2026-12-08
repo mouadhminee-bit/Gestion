@@ -1,7 +1,7 @@
 # R9 — Protocole de qualification sur NEXORA-DEV (préparation, 06/12/2026)
 
 **Statut : exécutée sur NEXORA-DEV le 06/12/2026 (§ 12) — R9 LEVÉE POUR V4.4**, à rejouer à la
-clôture de V4.5. Aucune action sur PROD. La campagne R9 elle-même n'a entraîné aucun commit ni
+clôture de V4.5. **Rejouée sur le code V4.5 le 08/12/2026 (§ 13.7) — R9 LEVÉE POUR V4.5.** Aucune action sur PROD. La campagne R9 elle-même n'a entraîné aucun commit ni
 push ; V4.4 a été versionnée ultérieurement par le commit
 `364309a1b86fa130f5694e28bdfcb6bab5a593d6` (07/12/2026), local et non poussé à cette date.
 
@@ -14,6 +14,10 @@ exécution attend l'examen de V4.5 par l'utilisateur et une **nouvelle autorisat
 réserve V45-1 est **levée sur DEV** : lecture de la configuration, puis campagne distincte
 **V45-REC** (parcours réel de réinitialisation, navigateur 44 / 0, SQL 10 / 0, § 13.6). Le rejeu
 de R9 reste **non exécuté** et attend toujours l'autorisation `AUTORISATION-R9-NEXORA-DEV-V45`.
+
+**Mise à jour du 08/12/2026 (rejeu R9 V4.5).** Sur autorisation explicite
+(`AUTORISATION-R9-NEXORA-DEV-V45`), le rejeu a été exécuté sur NEXORA-DEV selon le § 13.4, avec des
+outils inchangés : campagne **43 / 0**, SQL **11 / 0**, **PASS** (§ 13.7).
 
 ## 1. Définition originale de R9
 
@@ -688,6 +692,8 @@ Le contrôle à blanc (`blanc-dev`) n'émet aucune requête vers DEV. La procéd
 Inventaire attendu : **un second** compte `r9dev-…` (41 lignes, 4 lots, aucune session), le compte
 V4.4 inchangé, `last_sign_in_at` de S2 mis à jour.
 
+*Exécutée le 08/12/2026 avec ces trois commandes, dans cet ordre, sans nouvelle tentative : § 13.7.*
+
 ### 13.5 Points ouverts pour la décision de l'utilisateur
 
 - **Adresse de retour de la réinitialisation** (réserve V45-1 du suivi). Il faut vérifier que
@@ -741,3 +747,56 @@ Le détail figure dans le suivi technique, « V45-1 et campagne V45-REC sur NEXO
 - **Volumes** : DEV compte désormais **10** utilisateurs, et non 9 ; le rejeu en ajoutera un
   onzième (`r9dev-…`).
 - **Aucun outil du rejeu n'est à modifier** ; le jeton et la procédure du § 13.4 sont inchangés.
+
+*Confirmé par la mesure le 08/12/2026 (§ 13.7). La phase 0 a été acceptée avec `r9dev=1` et 10
+utilisateurs. Les comptes hors R9, V45REC compris, sont restés identiques. Le compte V45REC est
+inchangé.*
+
+### 13.7 Rejeu exécuté sur NEXORA-DEV (08/12/2026) — R9 levée pour V4.5
+
+**Cadre.** Autorisation explicite de l'utilisateur, jeton `AUTORISATION-R9-NEXORA-DEV-V45`, DEV
+seulement. Les trois commandes du § 13.4 ont été exécutées dans l'ordre, sans nouvelle tentative et
+sans arrêt. Il n'y a eu aucun accès à PROD, aucun changement de schéma ou de configuration
+Supabase, aucun commit et aucun push.
+
+**Protocole et outils inchangés (mesuré).**
+- `r9-rejeu/scripts/` : 14 fichiers, conformes à leur manifeste (vérifié par chaque lanceur) et au
+  manifeste `v4-5/SHA256SUMS` de la clôture.
+- `r9-dev/` (V4.4) : conforme à `SHA256SUMS-preparation-locale` et à `campagne/SHA256SUMS`, aucun
+  fichier créé ou modifié.
+- Garde-fou inchangé : `recover` et `PUT /auth/v1/user` bloqués, aucune requête bloquée pendant la
+  campagne.
+
+**Résultats mesurés.**
+
+| Étape | Résultat |
+|---|---|
+| `build-dev.sh` | Deux constructions identiques (85 fichiers) ; seule URL intégrée : NEXORA-DEV ; module `CloudApp-DKn_2RwZ.js` ; liste `f1f0e906…`, **identique au build de V45-REC** (§ 13.6) |
+| `lancer.sh blanc-dev` | **4 / 4**, aucune requête vers DEV ni vers Mailtrap |
+| Phase 0 | Structure identique à la référence T5 (20 lignes) ; `r9dev=1`, compte V4.4 `a549ea6a…` sans session ni jeton ; 10 utilisateurs |
+| Campagne R9-1 à R9-6 (23:33 UTC) | **43 PASS / 0 FAIL** (V4.4 : 43 / 43) ; vrai PKCE : code retiré 3 ms avant le routeur, monté 4 ms après l'échange, 0 requête `/health` ; 4 lots `applied`, cache égal au serveur ; deux onglets ; S2 isolée (interface, cache, API : 0 ligne étrangère sur 18 tables) ; 0 erreur JavaScript |
+| Comparaison SQL | **11 PASS / 0 FAIL** : comptes hors R9 (9, V45REC compris), sessions hors R9 (6), données métier hors R9 (255 lignes), 8 comptes connus, S2 sans session, ancien R9DEV et son inventaire, schéma : identiques. Utilisateurs 10 → 11, sessions 6 → 6, jetons actifs 6 → 6, flux PKCE 0 → 0 |
+| Nouveau compte `r9dev-…` (`3405974c…`) | Confirmé, 0 session, 0 jeton, 0 flux, 4 / 4 lots, 41 lignes |
+| Contrôle complémentaire V45REC (lecture seule) | Compte, journal et données identiques à la fin de V45-REC ; écarts des totaux dus au seul nouveau compte R9DEV |
+
+**Preuves** (`/workspaces/nexora-n2/v4-5/r9-rejeu/`) :
+- `campagne/` : manifeste `SHA256SUMS` (8 fichiers, `6001d3c1…`) ;
+- `controle-v45rec/` : manifeste propre (`839768c6…`) ;
+- `preparation/` : build, contrôle à blanc, `execution-dev.out` ;
+- manifeste complémentaire `SHA256SUMS-execution-dev-20261208` (20 fichiers, `0b9bb253…`) ;
+- identifiants du nouveau compte dans `compte/` (mode 600, hors manifestes).
+
+**Aucun secret** dans les preuves (contrôlé, 0 occurrence).
+
+**Déductions, non mesurées.**
+- R9 ne couvre ni la réinitialisation (qualifiée par V45-REC, § 13.6) ni le mode hors ligne D4
+  (qualifié en local).
+- L'intrusion en écriture de l'étape 9 de V3.7 n'est toujours pas reprise (décision C). La RLS est
+  inchangée depuis T5, ce que la comparaison du schéma confirme.
+
+**Comptes conservés sur DEV** : `R9DEV` V4.4 (`a549ea6a…`), `R9DEV` V4.5 (`3405974c…`) et V45REC
+(`d492b489…`). Aucun n'a de session. Leur sort relève d'une décision distincte de l'utilisateur
+(décision A6).
+
+**Conclusion.** **R9 levée pour V4.5** (réserve V45-8 du suivi technique). V4.5 est clôturée ; voir
+le suivi technique, « Verdict — clôture de V4.5 ».
