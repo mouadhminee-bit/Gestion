@@ -292,7 +292,7 @@ Points consignés en clôture de V3.7 :
 | # | Point | Statut | Lot |
 |---|---|---|---|
 | P47 | **Flux PKCE absent jusqu'à V3.7** (écart à V3.1 / V3.2, constaté sur DEV) : corrigé (client PKCE, échange terminé avant le montage du `HashRouter`, adresse nettoyée, liens ouverts ailleurs ou expirés traités) ; validé en réel dans les 3 exécutions | clos | — |
-| P48 | Messages de retour de lien (`auth.link.noSession`, `auth.link.invalid`) : traductions non relues par des locuteurs natifs ; le message « session non ouverte » s'affiche pour tout code sans vérificateur (y compris un code forgé), sans affirmer la confirmation ; aucun renvoi d'e-mail dans l'application (mot de passe oublié : V4.5) | ouvert | V6 / V4.5 |
+| P48 | Messages de retour de lien (`auth.link.noSession`, `auth.link.invalid`) : traductions non relues par des locuteurs natifs ; le message « session non ouverte » s'affiche pour tout code sans vérificateur (y compris un code forgé), sans affirmer la confirmation ; aucun renvoi d'e-mail dans l'application (mot de passe oublié : V4.5) | ouvert ; *partie V4.5 livrée le 08/12/2026 (mot de passe oublié et réinitialisation, qualifiés sur DEV : V45-REC) ; restent la relecture des traductions et le renvoi du courriel de confirmation* | V6 |
 | P49 | **Comptes de test sur NEXORA-DEV** (A6, à décider) : compte P42 (confirmé, sans données), exécution 1 (confirmé, sans données), S1 à S4 (données du parcours ; S4 : `privacy_mode` = true) ; messages du sandbox ; sessions Auth de S1 et de B restées ouvertes côté serveur (déconnexion finale non atteinte), sans effet sur les données | ouvert | décision A6 |
 | P50 | Représentation dans le cache : une propriété facultative écrite par le client avec la valeur `undefined` est absente après rechargement depuis le serveur (même donnée ; aucun effet sur l'instantané) | accepté | — |
 | P51 | Étape 9 : l'absence de ligne « Intrusion » chez B après la tentative refusée n'a pas été relue (le refus annule le lot entier, réponse 403) ; la tentative portait sur une ligne attribuée à A (refus par l'attribution de la ligne) | accepté | — |
@@ -2779,6 +2779,133 @@ et réinitialisation, section « Compte » dans les paramètres ») :
 - Commits **locaux, non poussés** : `8cba568` (V4.5, 42 fichiers) et `f08d4f4` (documentation
   V45-1 et V45-REC).
 - La présente consolidation documentaire n'est pas encore versionnée.
+- *(État historique du 08/12/2026, avant le commit `350b337` et le push : voir le complément
+  suivant.)*
 
 Aucune migration, aucune dépendance modifiée. Preuves : `/workspaces/nexora-n2/v4-5/` (manifeste
 `SHA256SUMS`), `v45-recuperation-dev/` et `r9-rejeu/` (manifestes propres).
+
+*Complément du 08/12/2026 — push de V4.5.* Sur autorisation explicite de l'utilisateur, la
+branche `claude/stoic-edison-8s0vhq` est poussée vers `origin` (`mouadhminee-bit/Gestion`) à
+23:48 UTC, sans forçage : avance rapide `60bb7ff..350b337`. Le distant pointe sur
+`350b33771bfdefe7a13a88631ff65b2320c2abe4` et contient, dans l'ordre, `8cba568`, `f08d4f4` et
+`350b337`. Constatations faites juste après le push :
+- les autres branches distantes sont inchangées : `claude/nexora-finance-platform-81blaa`
+  (`5fd37c3`) et `nexora-dev` (`341f3da`) ; aucun tag ;
+- 0 contrôle et 0 statut de commit sur `350b337` ; aucun workflow GitHub Actions dans le dépôt.
+
+Il s'agit d'une publication GitHub seulement : aucun déploiement, aucun accès à DEV, à PROD ni à
+Supabase. Netlify n'est plus utilisé par l'utilisateur ; son fichier `netlify.toml` est resté
+inchangé.
+
+## Plan directeur V1 — Clôture de la phase V4 (09/12/2026)
+
+**Cadre.** Audit indépendant, en lecture seule, de la phase V4 (V4.1 à V4.5) au regard des
+critères du plan directeur V1 (§ 7, jalon « Synchronisé multi-appareils », clôture de V4 au § 3).
+- Aucune campagne n'a été relancée.
+- Aucun accès réseau, à DEV, à PROD ni à Supabase.
+- Aucune modification du code.
+- Seule vérification active : l'intégrité locale des **24 manifestes de preuves V4**, tous
+  conformes. Les deux manifestes `v4-1/resultats/*` le sont depuis leur dossier de base, comme
+  déjà documenté.
+- La clôture est consignée sur autorisation de l'utilisateur.
+
+**Critères du § 7, évalués un par un.**
+
+| # | Critère | Sous-phase | Preuves principales (mesurées) | Statut |
+|---|---|---|---|---|
+| 1 | Une création sur A apparaît sur B (ouvert) en ≤ 60 s sans rechargement | V4.2 (+ V4.1) | **DEV**, P57 : A1, minuterie seule, cas le plus défavorable, **49 859 ms**. **DEV**, B1 : retour au premier plan réel, reprise en 12 à 20 ms ; création en 44 495 ms. P55 : 88 / 88 | **PASS WITH LIMITATIONS** |
+| 2 | Suppressions propagées | V4.2 | **DEV**, P57 : A3 en 350 ms, E2 en 253 ms, dans les deux sens. **DEV**, B1 : V2 en 176 ms. 0 doublon, 0 perte, versions du cache = serveur | **PASS WITH LIMITATIONS** |
+| 3 | Écriture concurrente : conflit affiché, 0 perte | V4.3, T5 | **DEV**, P62 : **22 / 22** (K1 à K4 : 409, lot entier refusé, aucune fusion, message, aucune perte ni réactivation). **DEV**, T5 : **61 / 0** (écrasement silencieux corrigé, refus par le serveur, aucune écriture partielle). P63 non reproduit | **PASS WITH LIMITATIONS** |
+| 4 | Hors ligne : lecture OK, écriture refusée avec message | V4.4 | **Local**, pile Supabase réelle, Chromium : **137 contrôles, 0 échec** (lecture depuis le cache, démarrage à froid sans réseau, refus `cloud.offline.write` sans requête d'écriture, consultation seule en session). Sur le build V4.5 : **137 / 0** | **PASS WITH LIMITATIONS** |
+| 5 | Au retour du réseau, lot en attente appliqué ou abandonné, jamais en double | V4.4 (R5) | **Local** : scénarios R5 A à D. Appliqué : version +1 une seule fois, puis `replayed`. Perdu : `abandoned`. Un seul `resolve`, jamais renvoyé ; mutations détectées. **DEV**, P62 K6 (client V4.3) : `abandoned`, puis un seul enregistrement. Sur le build V4.5 : banc R5 **64 / 0** | **PASS WITH LIMITATIONS** |
+
+**Bilan des statuts** : 0 PASS, **5 PASS WITH LIMITATIONS**, 0 NOT DEMONSTRATED, 0 FAIL.
+
+**Limites, toutes documentées et acceptées ou affectées.**
+- **Critères 1 à 3** :
+  - Chromium seulement (V6.3) ;
+  - mesurés avec les clients V4.2, V4.3 et T5. Sur le code final, ils sont couverts par
+    `CloudSync.test.ts` (23 tests) et `conflicts.test.ts` (18 tests), inchangés depuis `13ca296`,
+    et par R9 sur DEV avec le build V4.5 (cache = serveur, lots appliqués, deux onglets,
+    isolation) ;
+  - pagination au-delà de 1 000 lignes non exercée sur DEV (qualifiée en local ; suites hébergées
+    V6.1) ;
+  - *déduction, non mesurée* : la vérification de session P56 ajoute un appel Auth par cycle de
+    synchronisation, dans la marge de 10 s laissée par la période de 50 s (R1).
+- **Critère 3** :
+  - qualification hébergée complète des suites SQL et HTTP en V6.1 (réserve R3) ;
+  - traductions : P61 (V6) ;
+  - limite T5 « budgets des mois suivants » (propagation) **sans phase affectée** : voir les
+    points à décider ci-dessous.
+- **Critères 4 et 5** :
+  - non mesurés sur NEXORA-DEV. Le hors ligne sur vrais appareils et vrais réseaux est affecté à
+    **V6.3** (réserve 14 de V4.4), ce que prévoit le plan (V6.3 : « hors ligne ») ;
+  - Firefox et Safari : V6.3 ;
+  - limites acceptées par V4.0 : C0, horloge locale, cache en clair et persistance non garantie,
+    renouvellements du SDK hors ligne ;
+  - décision F : un doublon métier reste possible par ressaisie avant le chargement. Le **lot**
+    n'est jamais appliqué deux fois.
+
+**Cohérence de V4.1 à V4.5** (constatée dans les documents et dans Git) :
+- **Empilement sans contradiction** :
+  - `pull_changes` (V4.1) ;
+  - synchronisation avec la version la plus haute (V4.2) ;
+  - rechargement après un conflit, sans fusion (V4.3) ;
+  - versions d'ouverture refusées par le serveur (T5) ;
+  - écritures et synchronisation suspendues hors ligne, reconnexion ordonnée, lot jamais renvoyé
+    (V4.4) ;
+  - session vérifiée avant chaque écriture et chaque page de récupération (V4.5, P56).
+- **Aucune migration depuis M9** (9 migrations). Le schéma de DEV est identique à la référence T5
+  au 08/12/2026 (R9 V4.5).
+- **Aucune régression connue** :
+  - les tests de V4.2 et V4.3 sont inchangés, et `CloudWorkspace.test.ts` n'a reçu que des
+    ajouts ;
+  - les 6 tests V4.4 ont évolué de façon assumée en V4.5, sans assertion retirée ;
+  - `npx vitest run` : 2 141 / 2 141 ;
+  - R9 sur DEV avec le code V4.5 : 43 / 0.
+- **Authentification et session** :
+  - PKCE V3.7 préservé ;
+  - récupération du mot de passe en PKCE réel sur DEV (V45-REC) ;
+  - révocation des autres sessions mesurée ;
+  - isolation multi-comptes : 0 ligne étrangère.
+
+**Environnements.**
+
+| Environnement / opération | État | Reste à faire |
+|---|---|---|
+| Local | Les 5 sous-phases sont qualifiées : suites SQL et HTTP (`v42-local`), tests applicatifs, Chromium sur la pile réelle | Firefox, Safari, vrai mobile (V6.3) ; PostgreSQL 16 (P53, V6) |
+| NEXORA-DEV | M9 et P55 ; P57 et B1 ; P62 ; T5 ; R9 V4.4 et V4.5 ; V45-1 ; V45-REC | Hors ligne et R5 avec l'ordre V4.4 (V6.3) ; suites hébergées complètes (V6.1) ; sort des comptes de campagne (P49, A6) |
+| PROD / Supabase | Aucun accès. **Aucune preuve documentée d'un projet de production existant** : le plan le crée en V7.1 | V45-1 sur PROD avant la mise en service de la récupération ; P58 (M9 avant le client) ; V7 |
+| Déploiement | Aucun. Publication GitHub seulement (`350b337`) | V7. Le plan (V7.2) cite Netlify, qui n'est plus utilisé : à arbitrer avant V7 |
+
+**Réserves.**
+- Aucune réserve de V4 bloquante n'est ouverte. Aucune réserve n'a été réouverte : aucun élément
+  nouveau ne le justifie.
+- **Levées** :
+  - P57, P62 (recettes sur DEV) ;
+  - V45-8 (R9) ;
+  - P60 et T5 (corrigés).
+- **Affectées à une phase ultérieure** :
+  - V5 : pièces jointes, restauration, démo, `removeAttachment` ;
+  - V6 et V6.1 : P53 ; qualification hébergée de R3 et des suites complètes ;
+  - V6.2 : V45-5 (P56 côté serveur), V45-9 ;
+  - V6.3 : navigateurs, vrais appareils, hors ligne sur vrais réseaux ;
+  - V6 : P61, partie traductions de P48 ;
+  - V7 : P58, V45-1 sur PROD.
+- **Limites acceptées** : P8, P40, P59 ; C0, horloge, stockage, renouvellements du SDK ; décision
+  F ; V45-2, V45-3, V45-4, V45-6, V45-7, V45-10.
+- **Décisions de l'utilisateur** : P49 (A6) ; P63 (durcissement facultatif).
+- **Registre actualisé** : P48. Sa partie V4.5 (mot de passe oublié) est livrée ; il reste V6.
+
+**Points à décider par l'utilisateur, non bloquants.**
+- Affecter une phase à la limite T5 « budgets des mois suivants » (V6.3 suggérée).
+- Arbitrer la référence à Netlify dans le plan avant V7.
+
+**Verdict : PHASE V4 CLÔTURÉE (V4 GLOBAL CLOSED)** au sens du plan directeur V1. Les cinq critères
+sont démontrés, avec des limites documentées et acceptées ou affectées à une phase prévue par le
+plan. Il n'y a ni anomalie avérée, ni régression connue, ni réserve V4 bloquante ouverte. Une
+qualification sur DEV ne vaut pas qualification sur PROD : la mise en production relève de V7.
+
+**Suite du plan.** V5 peut commencer. Le plan la définit « en parallèle de V4 après V3 », avec R1
+comme dépendance. Aucune action préalable de V4 n'est indispensable. V5 n'est pas commencée.
